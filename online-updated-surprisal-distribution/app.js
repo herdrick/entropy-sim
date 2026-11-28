@@ -32,13 +32,6 @@ function sampleSource(key) {
   return jStat.beta.sample(last.alpha, last.beta);
 }
 
-function sourcePdf(key, x) {
-  const src = SOURCES[key];
-  if (src.type === 'uniform') return (x >= 0 && x <= 1) ? 1.0 : 0.0;
-  if (src.type === 'beta') return jStat.beta.pdf(x, src.alpha, src.beta);
-  return src.components.reduce((s, c) => s + c.weight * jStat.beta.pdf(x, c.alpha, c.beta), 0);
-}
-
 const ALPHABETS = {
   'Alphabet A': { name: 'Uniform', glyph: '●', type: 'uniform' },
   'Alphabet B': { name: 'Zipf (s=1)', glyph: '▲', type: 'zipf', s: 1 },
@@ -86,26 +79,16 @@ function categoryLabel(i) {
 // since different variables can have independently-chosen bin counts.
 // =============================================================================
 
-// N_EDGES edges produce N_EDGES-1 equal-width bins.
-// Bin 0 = (-inf, edge[1])              — leftmost, open on left
-// Bin i (1..N-2) = [edge[i], edge[i+1]) — interior
-// Bin N-1 = [edge[N-1], +inf)          — rightmost, open on right
-function makeBinConfig(totalBins) {
-  const nEdges = totalBins + 1;
-  const edges = Array.from({ length: nEdges }, (_, i) => i / (nEdges - 1));
-  return { nEdges, edges, totalBins, width: 1 / totalBins };
+// No assumed domain: bins are just equal-width slices of the whole real line,
+// identified by an integer index. Bin i = [i*width, (i+1)*width) — i can be
+// negative, and only bins that actually receive data ever get instantiated
+// (as keys in a variable's `counts` Map), so the bin space has no fixed size.
+function makeBinConfig(width) {
+  return { width };
 }
 
 function getBin(binCfg, value) {
-  const { edges, totalBins, nEdges } = binCfg;
-  if (value < edges[1]) return 0;
-  if (value >= edges[nEdges - 1]) return totalBins - 1;
-  let lo = 1, hi = nEdges - 2;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (edges[mid] <= value) lo = mid; else hi = mid - 1;
-  }
-  return lo;
+  return Math.floor(value / binCfg.width);
 }
 
 // =============================================================================
@@ -131,10 +114,27 @@ function marginalSurprisal(counts, idx) {
   return -Math.log2(smoothed[idx] / total);
 }
 
-// Number of distinct joint cells (bins/alphabet entries, multiplied across
-// every current variable) the joint entropy is smoothed over.
+// Same Laplace smoothing as marginalSurprisal, but for a continuous variable's
+// counts (a bin-index -> count Map, since the bin space is unbounded). There's
+// no fixed "number of possible bins" to smooth over, so the smoothing universe
+// is the set of bins actually observed so far — growing by one each time a
+// genuinely new bin shows up (including, possibly, `idx` itself right now).
+function marginalSurprisalBinned(counts, idx) {
+  const raw = counts.get(idx) || 0;
+  const isNewBin = !counts.has(idx);
+  const sumRaw = Array.from(counts.values()).reduce((a, b) => a + b, 0);
+  const total = sumRaw + counts.size + (isNewBin ? 1 : 0);
+  return -Math.log2((raw + 1) / total);
+}
+
+// Number of distinct joint cells the joint entropy is smoothed over, as a
+// product of each variable's alphabet size — only meaningful when every
+// variable has one (i.e. all-categorical). With any continuous (unbounded)
+// variable in the mix there's no fixed total, so this returns null and
+// jointEntropyOfCounts falls back to smoothing over cells observed so far.
 function totalJointCells() {
-  return state.variables.reduce((acc, v) => acc * (v.kind === 'continuous' ? v.binCfg.totalBins : v.alphabetSize), 1);
+  if (state.variables.some(v => v.kind === 'continuous')) return null;
+  return state.variables.reduce((acc, v) => acc * v.alphabetSize, 1);
 }
 
 function jointCellKey(valuesByVarId) {
@@ -151,17 +151,23 @@ function hasAllCurrentVars(valuesByVarId) {
 // Entropy of the empirical joint distribution over `counts` (a Map of
 // observed joint-cell key -> count), Laplace/add-1 smoothed over all
 // `totalCells` possible cells, `n` of which have actually been observed.
+// `totalCells` is null when the joint space is unbounded (any continuous
+// variable involved) — then the smoothing universe is just the cells
+// observed so far (`counts.size`), with no further "unobserved cells" term.
 function jointEntropyOfCounts(counts, n, totalCells) {
-  const smoothedTotal = n + totalCells;
+  const cellsInUniverse = totalCells === null ? counts.size : totalCells;
+  const smoothedTotal = n + cellsInUniverse;
   let h = 0;
   for (const c of counts.values()) {
     const p = (c + 1) / smoothedTotal;
     h -= p * Math.log2(p);
   }
-  const unobservedCells = totalCells - counts.size;
-  if (unobservedCells > 0) {
-    const p = 1 / smoothedTotal;
-    h -= unobservedCells * p * Math.log2(p);
+  if (totalCells !== null) {
+    const unobservedCells = totalCells - counts.size;
+    if (unobservedCells > 0) {
+      const p = 1 / smoothedTotal;
+      h -= unobservedCells * p * Math.log2(p);
+    }
   }
   return h;
 }
@@ -299,6 +305,11 @@ const COLORS = {
 // Bars (and their edges) render at this opacity, user-adjustable via the opacity slider.
 const DEFAULT_BAR_OPACITY = 1;
 
+// Just a UI convenience default (not a claim about the data's domain) — picked
+// to show a handful of bins across the range the built-in sources happen to
+// occupy, so a freshly-added variable isn't one giant bin or a hundred slivers.
+const DEFAULT_BIN_WIDTH = 0.1;
+
 let nextVarId = 1;
 
 function createVariable(kind) {
@@ -310,8 +321,8 @@ function createVariable(kind) {
   };
   if (kind === 'continuous') {
     v.source = 'Source A';
-    v.binCfg = makeBinConfig(7);
-    v.counts = new Array(7).fill(0);
+    v.binCfg = makeBinConfig(DEFAULT_BIN_WIDTH);
+    v.counts = new Map(); // bin index -> count; only observed bins are keys
     v.momentsCache = {}; // { order: { raw, central, standardized, powerSums } }
   } else {
     v.alphabet = 'Alphabet A';
@@ -364,7 +375,7 @@ function resetData() {
   for (const v of state.variables) {
     v.entropyHistory = [];
     v.surprisalHistory = [];
-    v.counts = v.kind === 'continuous' ? new Array(v.binCfg.totalBins).fill(0) : new Array(v.alphabetSize).fill(0);
+    v.counts = v.kind === 'continuous' ? new Map() : new Array(v.alphabetSize).fill(0);
     if (v.kind === 'continuous') v.momentsCache = {};
   }
   rebuildHistoGrid();
@@ -393,34 +404,56 @@ function ensureMomentsTrackedUpTo(v, order) {
 // Histogram pair axis descriptors
 // =============================================================================
 
-// Describes how to lay a variable's values out along one axis of the 3D grid,
-// in [0,1] either way (continuous bin edges, or evenly-spaced category slots) —
-// so a continuous-continuous, continuous-categorical, or categorical-categorical
-// pair all share the exact same grid-building code.
+function formatBinEdge(x) {
+  if (Math.abs(x) < 1e-9) return '0';
+  return Number(x.toPrecision(3)).toString();
+}
+
+// Describes how to lay a variable's values out along one axis of the 3D grid
+// — a continuous variable's bins (which can start/end anywhere, since there's
+// no assumed domain) or a categorical variable's evenly-spaced slots — so a
+// continuous-continuous, continuous-categorical, or categorical-categorical
+// pair all share the exact same grid-building code. `extent` is the tight
+// world-space span the bars/slots actually occupy, with no padding; the
+// placeholder (no variable in this slot) reports the old fixed [0,1] stub so
+// an empty histogram looks exactly as it used to.
 function axisDescriptor(v) {
   if (!v) {
-    return { size: 1, posFor: () => 0, barSize: 0.9, ticks: [], name: '(none)' };
+    return { size: 1, posFor: () => 0, barSize: 0.9, ticks: [], name: '(none)', extent: { min: 0, max: 1 } };
   }
   if (v.kind === 'continuous') {
-    const { edges, totalBins, width } = v.binCfg;
+    const { width } = v.binCfg;
+    const keys = Array.from(v.counts.keys());
+    const minBin = keys.length ? Math.min(...keys) : 0;
+    const maxBin = keys.length ? Math.max(...keys) : 0;
+    const size = maxBin - minBin + 1;
+    const edgeFor = (i) => (minBin + i) * width;
     return {
-      size: totalBins,
-      posFor: (i) => (edges[i] + edges[i + 1]) / 2,
+      size,
+      posFor: (i) => (edgeFor(i) + edgeFor(i + 1)) / 2,
       barSize: width * 0.9,
-      ticks: [{ pos: 0, label: '0' }, { pos: 1, label: '1' }],
+      edgeFor,
+      ticks: [
+        { pos: edgeFor(0), label: formatBinEdge(edgeFor(0)) },
+        { pos: edgeFor(size), label: formatBinEdge(edgeFor(size)) },
+      ],
       name: `${v.label} (continuous)`,
-      indexFor: (value) => getBin(v.binCfg, value),
+      indexFor: (value) => getBin(v.binCfg, value) - minBin,
+      extent: { min: edgeFor(0), max: edgeFor(size) },
     };
   }
   const size = v.alphabetSize;
   const step = 1 / size;
+  const edgeFor = (i) => i * step;
   return {
     size,
     posFor: (i) => (i + 0.5) * step,
     barSize: step * 0.9,
+    edgeFor,
     ticks: Array.from({ length: size }, (_, i) => ({ pos: (i + 0.5) * step, label: categoryLabel(i) })),
     name: `${v.label} (categorical)`,
     indexFor: (value) => value,
+    extent: { min: 0, max: 1 },
   };
 }
 
@@ -456,7 +489,6 @@ function rebuildHistoGrid() {
 
 let scene, camera, renderer, orbitControls;
 let barMeshes = []; // barMeshes[row][col]
-let pdfLine = null;
 let gridHelperObjects = [];
 let initialCameraPosition, initialCameraTarget;
 let cameraMode = 'perspective';
@@ -547,9 +579,20 @@ function buildHistogramGrid() {
     barMeshes.push(rowMeshes);
   }
 
+  // Scaffolding (axis lines, tick labels, row markers) is sized to the span the
+  // bars actually occupy right now, not a fixed [0,1] domain — it grows or
+  // shrinks as the data does, with a little padding past the outermost bar,
+  // and stops exactly there (no extending "to the horizon").
+  const xSpan = axisA.extent.max - axisA.extent.min || 1;
+  const xStart = axisA.extent.min - 0.1 * xSpan;
+  const xEnd = axisA.extent.max + 0.15 * xSpan;
+  const zSpan = axisB.extent.max - axisB.extent.min || 1;
+  const zStart = axisB.extent.min - 0.05 * zSpan;
+  const zEnd = axisB.extent.max + 0.05 * zSpan;
+
   const axisMat = new THREE.LineBasicMaterial({ color: 0xaaaaaa });
   const xAxisGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-0.1, 0, 0), new THREE.Vector3(1.15, 0, 0),
+    new THREE.Vector3(xStart, 0, 0), new THREE.Vector3(xEnd, 0, 0),
   ]);
   const xAxis = new THREE.Line(xAxisGeo, axisMat);
   scene.add(xAxis);
@@ -557,7 +600,7 @@ function buildHistogramGrid() {
 
   if (varB) {
     const zAxisGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0, -0.05), new THREE.Vector3(0, 0, 1.05),
+      new THREE.Vector3(0, 0, zStart), new THREE.Vector3(0, 0, zEnd),
     ]);
     const zAxis = new THREE.Line(zAxisGeo, axisMat.clone());
     scene.add(zAxis);
@@ -565,7 +608,7 @@ function buildHistogramGrid() {
   }
 
   const yAxisGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-0.05, 0, -0.05), new THREE.Vector3(-0.05, 0.5, -0.05),
+    new THREE.Vector3(xStart, 0, zStart), new THREE.Vector3(xStart, 0.5, zStart),
   ]);
   const yAxis = new THREE.Line(yAxisGeo, axisMat.clone());
   scene.add(yAxis);
@@ -577,9 +620,9 @@ function buildHistogramGrid() {
       color: 0xaaaaaa, transparent: true, opacity: 0.4, dashSize: 0.02, gapSize: 0.01,
     });
     for (let row = 0; row <= axisB.size; row++) {
-      const z = row / axisB.size;
+      const z = axisB.edgeFor(row);
       const geo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-0.05, 0, z), new THREE.Vector3(1.1, 0, z),
+        new THREE.Vector3(xStart, 0, z), new THREE.Vector3(xEnd, 0, z),
       ]);
       const line = new THREE.Line(geo, markerMat.clone());
       line.computeLineDistances();
@@ -590,19 +633,19 @@ function buildHistogramGrid() {
 
   if (varA) {
     const xLabel = makeTextSprite(axisA.name);
-    xLabel.position.set(1.22, 0, 0);
+    xLabel.position.set(xEnd + 0.07 * xSpan, 0, 0);
     scene.add(xLabel);
     gridHelperObjects.push(xLabel);
   }
 
   const yLabel = makeTextSprite('ℙ');
-  yLabel.position.set(-0.05, 0.55, -0.05);
+  yLabel.position.set(xStart, 0.55, zStart);
   scene.add(yLabel);
   gridHelperObjects.push(yLabel);
 
   if (varB) {
     const zLabel = makeTextSprite(axisB.name);
-    zLabel.position.set(0, 0, 1.15);
+    zLabel.position.set(0, 0, zEnd + 0.10 * zSpan);
     scene.add(zLabel);
     gridHelperObjects.push(zLabel);
   }
@@ -617,7 +660,7 @@ function buildHistogramGrid() {
   if (varB) {
     for (const tick of axisB.ticks) {
       const label = makeTextSprite(tick.label, { fontSize: 40, scale: 0.065 });
-      label.position.set(-0.1, 0, tick.pos);
+      label.position.set(xStart, 0, tick.pos);
       scene.add(label);
       gridHelperObjects.push(label);
     }
@@ -868,49 +911,6 @@ function updateBarOpacity() {
   }
 }
 
-function updatePdfOverlay() {
-  if (pdfLine) {
-    scene.remove(pdfLine);
-    pdfLine = null;
-  }
-  if (state.sourcesHidden) return;
-
-  const { varA, varB } = getHistoAxisVars();
-  if (!varA || varA.kind !== 'continuous') return;
-
-  const group = new THREE.Group();
-  const n = 200;
-  const axisB = axisDescriptor(varB);
-  const rowWeights = (varB && varB.kind === 'categorical')
-    ? alphabetPmf(varB.alphabet, varB.alphabetSize)
-    : [1];
-  const rows = varB ? (varB.kind === 'categorical' ? varB.alphabetSize : 1) : 1;
-
-  for (let row = 0; row < rows; row++) {
-    // A continuous varB has no closed-form PMF per bin to weight by, so the
-    // overlay only renders a meaningful curtain per row when varB is categorical
-    // (or absent) — for continuous x continuous pairs it draws a single curve
-    // at row 0, under the assumption the two are independent.
-    const z = varB ? axisB.posFor(row) : 0.5;
-    const weight = varB && varB.kind === 'categorical' ? rowWeights[row] : 1;
-    const pts = [];
-    for (let i = 0; i <= n; i++) {
-      const x = 0.001 + (0.998 * i) / n;
-      const y = sourcePdf(varA.source, x) * varA.binCfg.width * weight;
-      pts.push(new THREE.Vector3(x, y, z));
-    }
-    const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const mat = new THREE.LineBasicMaterial({
-      color: parseInt(COLORS.highlight.slice(1), 16), linewidth: 2,
-      transparent: true, opacity: 0.8,
-    });
-    group.add(new THREE.Line(geo, mat));
-    if (rows === 1) break;
-  }
-  pdfLine = group;
-  scene.add(pdfLine);
-}
-
 // Chart.js tracks legend-click visibility per dataset *meta* (keyed by index), not on
 // the dataset object itself. Since the entropy/moments charts replace data.datasets with
 // fresh objects on every update, that meta gets reset to visible unless we reapply it
@@ -1065,7 +1065,6 @@ function updateAll() {
   updateEntropyChart();
   updateSurprisalChart();
   updateMomentsChart();
-  if (!state.sourcesHidden) updatePdfOverlay();
 }
 
 // =============================================================================
@@ -1078,16 +1077,21 @@ function addEvent(valuesByVarId) {
   state.events.push(valuesByVarId);
 
   let jointSurprisal = 0;
+  // Tracks, per variable id, whether this event landed in a bin that variable
+  // hadn't seen before — only possible for continuous vars, whose bin space is
+  // unbounded. That's the one case the histogram grid needs to grow to cover.
+  const newBinForVar = {};
   for (const v of state.variables) {
     const val = valuesByVarId[v.id];
-    const idx = v.kind === 'continuous' ? getBin(v.binCfg, val) : val;
-    const s = marginalSurprisal(v.counts, idx);
-    jointSurprisal += s;
-    v.surprisalHistory.push(s);
-    v.counts[idx] += 1;
-    v.entropyHistory.push(entropyOfCounts(v.counts));
-
     if (v.kind === 'continuous') {
+      const idx = getBin(v.binCfg, val);
+      newBinForVar[v.id] = !v.counts.has(idx);
+      const s = marginalSurprisalBinned(v.counts, idx);
+      jointSurprisal += s;
+      v.surprisalHistory.push(s);
+      v.counts.set(idx, (v.counts.get(idx) || 0) + 1);
+      v.entropyHistory.push(entropyOfCounts(Array.from(v.counts.values())));
+
       const n = ownValues(v).length;
       for (const key of Object.keys(v.momentsCache)) {
         const k = Number(key);
@@ -1098,6 +1102,13 @@ function addEvent(valuesByVarId) {
         cache.central.push(central);
         cache.standardized.push(standardized);
       }
+    } else {
+      const idx = val;
+      const s = marginalSurprisal(v.counts, idx);
+      jointSurprisal += s;
+      v.surprisalHistory.push(s);
+      v.counts[idx] += 1;
+      v.entropyHistory.push(entropyOfCounts(v.counts));
     }
   }
 
@@ -1114,11 +1125,19 @@ function addEvent(valuesByVarId) {
 
   const { varA, varB } = getHistoAxisVars();
   if ((varA || varB) && (!varA || varA.id in valuesByVarId) && (!varB || varB.id in valuesByVarId)) {
-    const axisA = axisDescriptor(varA);
-    const axisB = axisDescriptor(varB);
-    const col = varA ? axisA.indexFor(valuesByVarId[varA.id]) : 0;
-    const row = varB ? axisB.indexFor(valuesByVarId[varB.id]) : 0;
-    state.histoCounts2d[row][col] += 1;
+    const rangeExpanded = (varA && newBinForVar[varA.id]) || (varB && newBinForVar[varB.id]);
+    if (rangeExpanded) {
+      // A brand-new bin changes that axis's size, so the fixed-size bar-mesh
+      // grid can no longer just be indexed into — rebuild it (and the
+      // scaffolding around it) to the new range.
+      rebuildHistoGrid();
+    } else {
+      const axisA = axisDescriptor(varA);
+      const axisB = axisDescriptor(varB);
+      const col = varA ? axisA.indexFor(valuesByVarId[varA.id]) : 0;
+      const row = varB ? axisB.indexFor(valuesByVarId[varB.id]) : 0;
+      state.histoCounts2d[row][col] += 1;
+    }
   }
 
   updateAll();
@@ -1342,7 +1361,6 @@ function buildVariableCard(v) {
   if (v.kind === 'continuous') {
     buildDistributionRadios(radios, `source-${v.id}`, SOURCES, v.source, (key) => {
       v.source = key;
-      updatePdfOverlay();
       updateEntropyChart();
     });
 
@@ -1350,21 +1368,25 @@ function buildVariableCard(v) {
     sliderGroup.className = 'slider-group';
     const label = document.createElement('label');
     const valSpan = document.createElement('span');
-    valSpan.textContent = v.binCfg.totalBins;
+    valSpan.textContent = v.binCfg.width;
     label.appendChild(valSpan);
-    label.appendChild(document.createTextNode(' equal width bins'));
+    label.appendChild(document.createTextNode(' bin width'));
     const slider = document.createElement('input');
     slider.type = 'range';
-    slider.min = '1';
-    slider.max = '200';
-    slider.value = String(v.binCfg.totalBins);
+    slider.min = '0.01';
+    slider.max = '0.5';
+    slider.step = '0.01';
+    slider.value = String(v.binCfg.width);
     slider.addEventListener('input', () => {
-      const n = parseInt(slider.value);
-      valSpan.textContent = n;
-      v.binCfg = makeBinConfig(n);
+      const w = parseFloat(slider.value);
+      valSpan.textContent = w;
+      v.binCfg = makeBinConfig(w);
       const values = ownValues(v);
-      v.counts = new Array(n).fill(0);
-      for (const val of values) v.counts[getBin(v.binCfg, val)] += 1;
+      v.counts = new Map();
+      for (const val of values) {
+        const idx = getBin(v.binCfg, val);
+        v.counts.set(idx, (v.counts.get(idx) || 0) + 1);
+      }
       rebuildHistoGrid();
       rebuildJointEntropyHistory();
       updateAll();
@@ -1375,7 +1397,6 @@ function buildVariableCard(v) {
   } else {
     buildDistributionRadios(radios, `alphabet-${v.id}`, ALPHABETS, v.alphabet, (key) => {
       v.alphabet = key;
-      updatePdfOverlay();
       updateEntropyChart();
     });
 
@@ -1461,7 +1482,6 @@ function initControls() {
   hideCheckbox.addEventListener('change', () => {
     state.sourcesHidden = hideCheckbox.checked;
     renderAllDistributionLabels();
-    updatePdfOverlay();
     updateEntropyChart();
   });
 
