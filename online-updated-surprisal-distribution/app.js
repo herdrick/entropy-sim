@@ -1566,7 +1566,6 @@ function initControls() {
     }
     if (valid && state.variables.length > 0) {
       addEvent(values);
-      document.querySelectorAll('#manual-event-list input[type="text"]').forEach(el => { el.value = ''; });
     }
   });
 }
