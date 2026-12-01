@@ -973,6 +973,7 @@ function cumulativeAverage(points) {
 }
 
 function updateSurprisalChart() {
+  const hiddenLabels = captureHiddenLabels(surprisalChart);
   const datasets = [];
 
   state.variables.forEach((v, i) => {
@@ -1038,6 +1039,7 @@ function updateSurprisalChart() {
   surprisalChart.options.scales.y.min = 0;
 
   surprisalChart.update('none');
+  restoreHiddenLabels(surprisalChart, hiddenLabels);
 }
 
 function updateMomentsChart() {
