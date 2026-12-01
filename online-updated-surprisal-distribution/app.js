@@ -607,8 +607,12 @@ function buildHistogramGrid() {
     gridHelperObjects.push(zAxis);
   }
 
+  // The probability axis is a fixed reference, not part of the data scaffolding
+  // that grows/shrinks with the observed range — it stays put at a constant
+  // corner regardless of how far bins extend, so it never visibly shifts as
+  // new (e.g. negative) bins appear.
   const yAxisGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(xStart, 0, zStart), new THREE.Vector3(xStart, 0.5, zStart),
+    new THREE.Vector3(-0.05, 0, -0.05), new THREE.Vector3(-0.05, 0.5, -0.05),
   ]);
   const yAxis = new THREE.Line(yAxisGeo, axisMat.clone());
   scene.add(yAxis);
@@ -639,7 +643,7 @@ function buildHistogramGrid() {
   }
 
   const yLabel = makeTextSprite('ℙ');
-  yLabel.position.set(xStart, 0.55, zStart);
+  yLabel.position.set(-0.05, 0.55, -0.05);
   scene.add(yLabel);
   gridHelperObjects.push(yLabel);
 
