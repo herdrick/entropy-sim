@@ -827,28 +827,7 @@ function initCharts() {
 
   surprisalChart = new Chart(document.getElementById('surprisal-canvas'), {
     type: 'scatter',
-    data: {
-      datasets: [
-        {
-          label: 'Surprisal',
-          data: [],
-          backgroundColor: COLORS.accent,
-          borderColor: COLORS.accent,
-          pointStyle: 'circle',
-          pointRadius: 2.5,
-        },
-        {
-          label: 'Running average',
-          data: [],
-          type: 'line',
-          borderColor: COLORS.highlight,
-          borderWidth: 1.5,
-          pointStyle: 'line',
-          pointRadius: 0,
-          tension: 0,
-        },
-      ],
-    },
+    data: { datasets: [] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -987,30 +966,56 @@ function updateEntropyChart() {
 }
 
 function updateSurprisalChart() {
-  let points;
-  if (state.surprisalVarId === null) {
-    points = state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }));
-  } else {
-    const v = findVariable(state.surprisalVarId);
-    points = v.surprisalHistory
-      .map((s, i) => ({ x: i + 1, y: s }))
-      .filter(p => p.y !== null);
-  }
+  const varsToShow = state.surprisalVarId === null
+    ? state.variables
+    : [findVariable(state.surprisalVarId)];
 
+  const dotDatasets = varsToShow.map(v => {
+    const i = state.variables.indexOf(v);
+    const points = v.surprisalHistory
+      .map((s, idx) => ({ x: idx + 1, y: s }))
+      .filter(p => p.y !== null);
+    return {
+      label: `s(${v.label})`,
+      data: points,
+      backgroundColor: MOMENT_COLORS[i % MOMENT_COLORS.length],
+      borderColor: MOMENT_COLORS[i % MOMENT_COLORS.length],
+      pointStyle: 'circle',
+      pointRadius: 2.5,
+    };
+  });
+
+  const avgPoints = state.surprisalVarId === null
+    ? state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }))
+    : findVariable(state.surprisalVarId).surprisalHistory
+        .map((s, i) => ({ x: i + 1, y: s }))
+        .filter(p => p.y !== null);
   let cumSum = 0;
-  const avgPoints = points.map((p, i) => {
+  const avgLine = avgPoints.map((p, i) => {
     cumSum += p.y;
     return { x: p.x, y: cumSum / (i + 1) };
   });
 
-  surprisalChart.data.datasets[0].data = points;
-  surprisalChart.data.datasets[1].data = avgPoints;
+  surprisalChart.data.datasets = [
+    ...dotDatasets,
+    {
+      label: 'Running average',
+      data: avgLine,
+      type: 'line',
+      borderColor: COLORS.highlight,
+      borderWidth: 1.5,
+      pointStyle: 'line',
+      pointRadius: 0,
+      tension: 0,
+    },
+  ];
 
   const n = state.events.length;
-  if (points.length > 0) {
+  const allY = dotDatasets.flatMap(d => d.data.map(p => p.y));
+  if (allY.length > 0) {
     surprisalChart.options.scales.x.min = 1;
     surprisalChart.options.scales.x.max = Math.max(n, 10);
-    surprisalChart.options.scales.y.max = Math.max(...points.map(p => p.y), 1) * 1.2;
+    surprisalChart.options.scales.y.max = Math.max(...allY, 1) * 1.2;
   } else {
     surprisalChart.options.scales.x.min = 1;
     surprisalChart.options.scales.x.max = 10;
