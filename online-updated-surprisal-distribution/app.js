@@ -172,13 +172,29 @@ function jointEntropyOfCounts(counts, n, totalCells) {
   return h;
 }
 
-// Rebuilds the joint entropy history from scratch by replaying state.events —
-// needed whenever the set of variables or any variable's cardinality changes,
-// since past joint-cell assignments are invalidated by those changes.
-function rebuildJointEntropyHistory() {
+// Surprisal of the joint cell identified by `key` against the joint
+// distribution's own (smoothed) counts, evaluated BEFORE that cell's count is
+// incremented for the new event — same Laplace-smoothing convention as
+// marginalSurprisal/marginalSurprisalBinned, generalized to jointEntropyOfCounts's
+// notion of "cells in the smoothing universe" (a fixed total when every variable
+// is categorical, otherwise the set of joint cells observed so far, growing by
+// one when `key` itself is new).
+function jointSurprisalOfCounts(counts, n, key, totalCells) {
+  const raw = counts.get(key) || 0;
+  const isNewCell = !counts.has(key);
+  const cellsInUniverse = totalCells === null ? counts.size + (isNewCell ? 1 : 0) : totalCells;
+  return -Math.log2((raw + 1) / (n + cellsInUniverse));
+}
+
+// Rebuilds the joint entropy & joint surprisal histories from scratch by
+// replaying state.events — needed whenever the set of variables or any
+// variable's cardinality changes, since past joint-cell assignments are
+// invalidated by those changes.
+function rebuildJointHistories() {
   state.jointCounts = new Map();
   state.jointN = 0;
   state.jointEntropyHistory = new Array(state.events.length).fill(null);
+  state.jointSurprisalHistory = new Array(state.events.length).fill(null);
   if (state.variables.length === 0) return;
 
   const totalCells = totalJointCells();
@@ -186,6 +202,7 @@ function rebuildJointEntropyHistory() {
     const ev = state.events[i];
     if (!hasAllCurrentVars(ev)) continue;
     const key = jointCellKey(ev);
+    state.jointSurprisalHistory[i] = jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells);
     state.jointCounts.set(key, (state.jointCounts.get(key) || 0) + 1);
     state.jointN++;
     state.jointEntropyHistory[i] = jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells);
@@ -296,7 +313,8 @@ function backfillMomentOrder(order, values) {
 
 const COLORS = {
   accent: '#e94560',
-  highlight: '#e2d810',
+  highlight: '#e2d810', // true-joint quantities (H(joint), s(joint))
+  jointAlt: '#9085e9', // sum-of-marginals reference quantities (sum H(vars), s(sum marginals))
   bg: '#1a1a2e',
   barFill: 0x0f3460,
   barEdge: 0xe94560,
@@ -340,17 +358,20 @@ const state = {
   sourcesHidden: true,
   barOpacity: DEFAULT_BAR_OPACITY,
   speed: 10,
-  surprisalHistory: [],
+  surprisalHistory: [], // sum of each variable's own marginal surprisal, per event
   histoVarA: null,
   histoVarB: null,
   histoCounts2d: new Map(), // "row,col" -> count; only cells that actually occurred have an entry
   jointCounts: new Map(), // joint cell key -> count, over the current set of variables
   jointN: 0, // number of events counted into jointCounts so far
   jointEntropyHistory: [], // one entry per event; null before all current variables existed
+  jointSurprisalHistory: [], // one entry per event; null before all current variables existed
   momentVarId: null,
   maxMomentOrder: 4,
   momentType: 'standardized',
   logScale: false,
+  entropyLogScale: false,
+  surprisalLogScale: false,
   timer: null,
 };
 
@@ -378,7 +399,7 @@ function resetData() {
     if (v.kind === 'continuous') v.momentsCache = {};
   }
   rebuildHistoGrid();
-  rebuildJointEntropyHistory();
+  rebuildJointHistories();
 }
 
 // =============================================================================
@@ -816,7 +837,7 @@ function initCharts() {
       animation: false,
       scales: {
         x: { title: { display: true, text: 'Events' }, min: 1, max: 10 },
-        y: { title: { display: true, text: 'Entropy (bits)' } },
+        y: { title: { display: true, text: 'Entropy (bits)' }, ticks: {} },
       },
       plugins: {
         legend: { display: true, labels: { usePointStyle: true, pointStyle: 'line', boxWidth: 20, font: { size: 9 } } },
@@ -833,7 +854,7 @@ function initCharts() {
       animation: false,
       scales: {
         x: { title: { display: true, text: 'Events' }, min: 1, max: 10 },
-        y: { title: { display: true, text: 'Surprisal (bits)' }, min: 0, max: 8 },
+        y: { title: { display: true, text: 'Surprisal (bits)' }, min: 0, max: 8, ticks: {} },
       },
       plugins: {
         legend: { display: true, labels: { usePointStyle: true, boxWidth: 12, font: { size: 9 } } },
@@ -934,8 +955,29 @@ function updateEntropyChart() {
   }));
 
   if (state.variables.length > 1) {
+    // Sum of each variable's own marginal entropy — a naive estimate that
+    // only equals the true joint entropy below when the variables are
+    // independent (subadditivity: H(X,Y) <= H(X)+H(Y)).
+    const sumMarginalsHistory = Array.from({ length: n }, (_, i) => {
+      let sum = 0;
+      for (const v of state.variables) {
+        const h = v.entropyHistory[i];
+        if (h === null || h === undefined) return null;
+        sum += h;
+      }
+      return sum;
+    });
     entropyChart.data.datasets.push({
-      label: 'H(total)',
+      label: 'sum H(vars)',
+      data: sumMarginalsHistory,
+      borderColor: COLORS.jointAlt,
+      borderWidth: 1.5,
+      borderDash: [2, 2],
+      pointRadius: 0,
+      tension: 0,
+    });
+    entropyChart.data.datasets.push({
+      label: 'H(joint)',
       data: state.jointEntropyHistory,
       borderColor: COLORS.highlight,
       borderWidth: 1.5,
@@ -945,13 +987,23 @@ function updateEntropyChart() {
     });
   }
 
+  entropyChart.options.scales.y.type = state.entropyLogScale ? 'logarithmic' : 'linear';
+  entropyChart.options.scales.y.ticks.callback = state.entropyLogScale
+    ? (value) => Number(value).toExponential(0)
+    : undefined;
+
   if (n > 0) {
     entropyChart.options.scales.x.min = 1;
     entropyChart.options.scales.x.max = Math.max(n, 10);
-    const allH = entropyChart.data.datasets.flatMap(d => d.data.filter(x => x !== null));
-    if (allH.length > 0) {
-      entropyChart.options.scales.y.min = Math.min(...allH) - 0.3;
-      entropyChart.options.scales.y.max = Math.max(...allH) + 0.3;
+    if (state.entropyLogScale) {
+      delete entropyChart.options.scales.y.min;
+      delete entropyChart.options.scales.y.max;
+    } else {
+      const allH = entropyChart.data.datasets.flatMap(d => d.data.filter(x => x !== null));
+      if (allH.length > 0) {
+        entropyChart.options.scales.y.min = Math.min(...allH) - 0.3;
+        entropyChart.options.scales.y.max = Math.max(...allH) + 0.3;
+      }
     }
   } else {
     entropyChart.options.scales.x.min = 1;
@@ -1002,18 +1054,43 @@ function updateSurprisalChart() {
   });
 
   if (state.variables.length > 1) {
-    const totalPoints = state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }));
+    // Sum of each variable's own marginal surprisal — a naive estimate that
+    // only equals the true joint surprisal below when the variables are
+    // independent.
+    const sumMarginalsPoints = state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }));
     datasets.push({
-      label: 's(total)',
-      data: totalPoints,
+      label: 's(sum marginals)',
+      data: sumMarginalsPoints,
+      backgroundColor: COLORS.jointAlt,
+      borderColor: COLORS.jointAlt,
+      pointStyle: 'circle',
+      pointRadius: 2.5,
+    });
+    datasets.push({
+      label: 'avg s(sum marginals)',
+      data: cumulativeAverage(sumMarginalsPoints),
+      type: 'line',
+      borderColor: COLORS.jointAlt,
+      borderWidth: 1.5,
+      pointStyle: 'line',
+      pointRadius: 0,
+      tension: 0,
+    });
+
+    const jointPoints = state.jointSurprisalHistory
+      .map((s, i) => ({ x: i + 1, y: s }))
+      .filter(p => p.y !== null);
+    datasets.push({
+      label: 's(joint)',
+      data: jointPoints,
       backgroundColor: COLORS.highlight,
       borderColor: COLORS.highlight,
       pointStyle: 'circle',
       pointRadius: 2.5,
     });
     datasets.push({
-      label: 'avg s(total)',
-      data: cumulativeAverage(totalPoints),
+      label: 'avg s(joint)',
+      data: cumulativeAverage(jointPoints),
       type: 'line',
       borderColor: COLORS.highlight,
       borderWidth: 1.5,
@@ -1025,18 +1102,28 @@ function updateSurprisalChart() {
 
   surprisalChart.data.datasets = datasets;
 
+  surprisalChart.options.scales.y.type = state.surprisalLogScale ? 'logarithmic' : 'linear';
+  surprisalChart.options.scales.y.ticks.callback = state.surprisalLogScale
+    ? (value) => Number(value).toExponential(0)
+    : undefined;
+
   const n = state.events.length;
-  const allY = datasets.flatMap(d => d.data.map(p => p.y));
+  const allY = datasets.flatMap(d => d.data.map(p => p.y)).filter(y => y !== null && y !== undefined);
   if (allY.length > 0) {
     surprisalChart.options.scales.x.min = 1;
     surprisalChart.options.scales.x.max = Math.max(n, 10);
-    surprisalChart.options.scales.y.max = Math.max(...allY, 1) * 1.2;
   } else {
     surprisalChart.options.scales.x.min = 1;
     surprisalChart.options.scales.x.max = 10;
-    surprisalChart.options.scales.y.max = 8;
   }
-  surprisalChart.options.scales.y.min = 0;
+
+  if (state.surprisalLogScale) {
+    delete surprisalChart.options.scales.y.min;
+    delete surprisalChart.options.scales.y.max;
+  } else {
+    surprisalChart.options.scales.y.min = 0;
+    surprisalChart.options.scales.y.max = allY.length > 0 ? Math.max(...allY, 1) * 1.2 : 8;
+  }
 
   surprisalChart.update('none');
   restoreHiddenLabels(surprisalChart, hiddenLabels);
@@ -1138,10 +1225,13 @@ function addEvent(valuesByVarId) {
 
   if (state.variables.length > 0 && hasAllCurrentVars(valuesByVarId)) {
     const key = jointCellKey(valuesByVarId);
+    const totalCells = totalJointCells();
+    state.jointSurprisalHistory.push(jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells));
     state.jointCounts.set(key, (state.jointCounts.get(key) || 0) + 1);
     state.jointN++;
-    state.jointEntropyHistory.push(jointEntropyOfCounts(state.jointCounts, state.jointN, totalJointCells()));
+    state.jointEntropyHistory.push(jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells));
   } else {
+    state.jointSurprisalHistory.push(null);
     state.jointEntropyHistory.push(null);
   }
 
@@ -1389,7 +1479,7 @@ function buildVariableCard(v) {
         v.counts.set(idx, (v.counts.get(idx) || 0) + 1);
       }
       rebuildHistoGrid();
-      rebuildJointEntropyHistory();
+      rebuildJointHistories();
       updateAll();
     });
     sliderGroup.appendChild(label);
@@ -1419,7 +1509,7 @@ function buildVariableCard(v) {
       v.counts = new Array(v.alphabetSize).fill(0);
       v.entropyHistory = new Array(state.events.length).fill(null);
       rebuildHistoGrid();
-      rebuildJointEntropyHistory();
+      rebuildJointHistories();
       renderManualEventInputs();
       updateAll();
     });
@@ -1442,7 +1532,7 @@ function addVariable(kind) {
   renderVariableList();
   refreshVariableDependentUI();
   rebuildHistoGrid();
-  rebuildJointEntropyHistory();
+  rebuildJointHistories();
   updateAll();
 }
 
@@ -1454,7 +1544,7 @@ function removeVariable(id) {
   renderVariableList();
   refreshVariableDependentUI();
   rebuildHistoGrid();
-  rebuildJointEntropyHistory();
+  rebuildJointHistories();
   updateAll();
 }
 
@@ -1517,6 +1607,16 @@ function initControls() {
   document.getElementById('moment-log-scale').addEventListener('change', (e) => {
     state.logScale = e.target.checked;
     updateMomentsChart();
+  });
+
+  document.getElementById('entropy-log-scale').addEventListener('change', (e) => {
+    state.entropyLogScale = e.target.checked;
+    updateEntropyChart();
+  });
+
+  document.getElementById('surprisal-log-scale').addEventListener('change', (e) => {
+    state.surprisalLogScale = e.target.checked;
+    updateSurprisalChart();
   });
 
   document.getElementById('moment-var-select').addEventListener('change', (e) => {

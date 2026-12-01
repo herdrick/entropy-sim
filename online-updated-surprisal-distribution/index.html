@@ -447,6 +447,21 @@
       accent-color: #e94560;
     }
 
+    .panel-log-toggle {
+      font-size: 0.7rem;
+      font-weight: 400;
+      color: #ccc;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .panel-log-toggle input[type="checkbox"] {
+      accent-color: #e94560;
+    }
+
     /* Variable cards */
     #variables-list {
       display: flex;
@@ -603,9 +618,12 @@
         </div>
       </div>
 
-      <!-- Panel 2: Entropy over time (marginals) -->
+      <!-- Panel 2: Entropy over time -->
       <div class="panel">
-        <div class="panel-title">Entropy Over Time (marginals)</div>
+        <div class="panel-title">
+          Entropy Over Time
+          <label class="panel-log-toggle"><input type="checkbox" id="entropy-log-scale"> Log scale (y)</label>
+        </div>
         <div class="panel-body">
           <canvas id="entropy-canvas"></canvas>
         </div>
@@ -615,6 +633,7 @@
       <div class="panel">
         <div class="panel-title">
           Surprisal Stream
+          <label class="panel-log-toggle"><input type="checkbox" id="surprisal-log-scale"> Log scale (y)</label>
         </div>
         <div class="panel-body">
           <canvas id="surprisal-canvas"></canvas>
