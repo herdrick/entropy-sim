@@ -348,7 +348,6 @@ const state = {
   jointN: 0, // number of events counted into jointCounts so far
   jointEntropyHistory: [], // one entry per event; null before all current variables existed
   momentVarId: null,
-  surprisalVarId: null, // null = sum of all marginals
   maxMomentOrder: 4,
   momentType: 'standardized',
   logScale: false,
@@ -965,53 +964,68 @@ function updateEntropyChart() {
   restoreHiddenLabels(entropyChart, hiddenLabels);
 }
 
-function updateSurprisalChart() {
-  const varsToShow = state.surprisalVarId === null
-    ? state.variables
-    : [findVariable(state.surprisalVarId)];
-
-  const dotDatasets = varsToShow.map(v => {
-    const i = state.variables.indexOf(v);
-    const points = v.surprisalHistory
-      .map((s, idx) => ({ x: idx + 1, y: s }))
-      .filter(p => p.y !== null);
-    return {
-      label: `s(${v.label})`,
-      data: points,
-      backgroundColor: MOMENT_COLORS[i % MOMENT_COLORS.length],
-      borderColor: MOMENT_COLORS[i % MOMENT_COLORS.length],
-      pointStyle: 'circle',
-      pointRadius: 2.5,
-    };
-  });
-
-  const avgPoints = state.surprisalVarId === null
-    ? state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }))
-    : findVariable(state.surprisalVarId).surprisalHistory
-        .map((s, i) => ({ x: i + 1, y: s }))
-        .filter(p => p.y !== null);
+function cumulativeAverage(points) {
   let cumSum = 0;
-  const avgLine = avgPoints.map((p, i) => {
+  return points.map((p, i) => {
     cumSum += p.y;
     return { x: p.x, y: cumSum / (i + 1) };
   });
+}
 
-  surprisalChart.data.datasets = [
-    ...dotDatasets,
-    {
-      label: 'Running average',
-      data: avgLine,
+function updateSurprisalChart() {
+  const datasets = [];
+
+  state.variables.forEach((v, i) => {
+    const color = MOMENT_COLORS[i % MOMENT_COLORS.length];
+    const points = v.surprisalHistory
+      .map((s, idx) => ({ x: idx + 1, y: s }))
+      .filter(p => p.y !== null);
+    datasets.push({
+      label: `s(${v.label})`,
+      data: points,
+      backgroundColor: color,
+      borderColor: color,
+      pointStyle: 'circle',
+      pointRadius: 2.5,
+    });
+    datasets.push({
+      label: `avg s(${v.label})`,
+      data: cumulativeAverage(points),
+      type: 'line',
+      borderColor: color,
+      borderWidth: 1.5,
+      pointStyle: 'line',
+      pointRadius: 0,
+      tension: 0,
+    });
+  });
+
+  if (state.variables.length > 1) {
+    const totalPoints = state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }));
+    datasets.push({
+      label: 's(total)',
+      data: totalPoints,
+      backgroundColor: COLORS.highlight,
+      borderColor: COLORS.highlight,
+      pointStyle: 'circle',
+      pointRadius: 2.5,
+    });
+    datasets.push({
+      label: 'avg s(total)',
+      data: cumulativeAverage(totalPoints),
       type: 'line',
       borderColor: COLORS.highlight,
       borderWidth: 1.5,
       pointStyle: 'line',
       pointRadius: 0,
       tension: 0,
-    },
-  ];
+    });
+  }
+
+  surprisalChart.data.datasets = datasets;
 
   const n = state.events.length;
-  const allY = dotDatasets.flatMap(d => d.data.map(p => p.y));
+  const allY = datasets.flatMap(d => d.data.map(p => p.y));
   if (allY.length > 0) {
     surprisalChart.options.scales.x.min = 1;
     surprisalChart.options.scales.x.max = Math.max(n, 10);
@@ -1221,7 +1235,6 @@ function renderAllDistributionLabels() {
 function refreshVariableDependentUI() {
   renderHistoSelectors();
   renderMomentVarSelector();
-  renderSurprisalVarSelector();
   renderManualEventInputs();
 }
 
@@ -1263,28 +1276,6 @@ function renderMomentVarSelector() {
     opt.value = String(v.id);
     opt.textContent = v.label;
     if (v.id === state.momentVarId) opt.selected = true;
-    sel.appendChild(opt);
-  }
-}
-
-function renderSurprisalVarSelector() {
-  const sel = document.getElementById('surprisal-var-select');
-
-  if (state.surprisalVarId !== null && !findVariable(state.surprisalVarId)) {
-    state.surprisalVarId = null;
-  }
-
-  sel.innerHTML = '';
-  const allOpt = document.createElement('option');
-  allOpt.value = '';
-  allOpt.textContent = 'Sum of all';
-  if (state.surprisalVarId === null) allOpt.selected = true;
-  sel.appendChild(allOpt);
-  for (const v of state.variables) {
-    const opt = document.createElement('option');
-    opt.value = String(v.id);
-    opt.textContent = v.label;
-    if (v.id === state.surprisalVarId) opt.selected = true;
     sel.appendChild(opt);
   }
 }
@@ -1458,7 +1449,6 @@ function removeVariable(id) {
   if (state.histoVarA === id) state.histoVarA = null;
   if (state.histoVarB === id) state.histoVarB = null;
   if (state.momentVarId === id) state.momentVarId = null;
-  if (state.surprisalVarId === id) state.surprisalVarId = null;
   renderVariableList();
   refreshVariableDependentUI();
   rebuildHistoGrid();
@@ -1530,11 +1520,6 @@ function initControls() {
   document.getElementById('moment-var-select').addEventListener('change', (e) => {
     state.momentVarId = parseInt(e.target.value);
     updateMomentsChart();
-  });
-
-  document.getElementById('surprisal-var-select').addEventListener('change', (e) => {
-    state.surprisalVarId = e.target.value === '' ? null : parseInt(e.target.value);
-    updateSurprisalChart();
   });
 
   document.getElementById('histo-var-a').addEventListener('change', (e) => {
