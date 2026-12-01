@@ -343,7 +343,7 @@ const state = {
   surprisalHistory: [],
   histoVarA: null,
   histoVarB: null,
-  histoCounts2d: [[0]], // [row][col], row = axis B, col = axis A
+  histoCounts2d: new Map(), // "row,col" -> count; only cells that actually occurred have an entry
   jointCounts: new Map(), // joint cell key -> count, over the current set of variables
   jointN: 0, // number of events counted into jointCounts so far
   jointEntropyHistory: [], // one entry per event; null before all current variables existed
@@ -472,14 +472,18 @@ function rebuildHistoGrid() {
   const axisA = axisDescriptor(varA);
   const axisB = axisDescriptor(varB);
 
-  state.histoCounts2d = Array.from({ length: axisB.size }, () => new Array(axisA.size).fill(0));
+  // Only joint cells that actually occurred get an entry — the grid is the
+  // cross product of nothing: pairing a varA bin with a varB bin doesn't
+  // imply that combination happened, so it doesn't get a bar.
+  state.histoCounts2d = new Map();
   if (varA || varB) {
     for (const e of state.events) {
       if (varA && !(varA.id in e)) continue;
       if (varB && !(varB.id in e)) continue;
       const col = varA ? axisA.indexFor(e[varA.id]) : 0;
       const row = varB ? axisB.indexFor(e[varB.id]) : 0;
-      state.histoCounts2d[row][col] += 1;
+      const key = `${row},${col}`;
+      state.histoCounts2d.set(key, (state.histoCounts2d.get(key) || 0) + 1);
     }
   }
   buildHistogramGrid();
@@ -490,7 +494,7 @@ function rebuildHistoGrid() {
 // =============================================================================
 
 let scene, camera, renderer, orbitControls;
-let barMeshes = []; // barMeshes[row][col]
+let barMeshes = []; // flat list, one mesh per occupied cell in state.histoCounts2d
 let gridHelperObjects = [];
 let initialCameraPosition, initialCameraTarget;
 let cameraMode = 'perspective';
@@ -526,12 +530,10 @@ function makeTextSprite(text, { fontSize = 48, color = '#ccc', scale = 0.09 } = 
 }
 
 function clearHistogramGrid() {
-  for (const row of barMeshes) {
-    for (const mesh of row) {
-      scene.remove(mesh);
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-    }
+  for (const mesh of barMeshes) {
+    scene.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.material.dispose();
   }
   barMeshes = [];
   for (const obj of gridHelperObjects) scene.remove(obj);
@@ -550,35 +552,35 @@ function buildHistogramGrid() {
   const barSizeX = varA ? axisA.barSize : 0.001;
   const barSizeZ = varB ? axisB.barSize : 0.001;
 
-  for (let row = 0; row < axisB.size; row++) {
-    const rowMeshes = [];
-    for (let col = 0; col < axisA.size; col++) {
-      const geo = new THREE.BoxGeometry(barSizeX, 1, barSizeZ);
-      const mat = new THREE.MeshBasicMaterial({
-        color: barColor.clone(),
-        transparent: true,
-        opacity: state.barOpacity,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
+  // One mesh per cell that actually occurred — pairing a varA bin with a
+  // varB bin that never co-occurred with it doesn't get a bar, so a 2D
+  // histogram doesn't fill in the full cross product of each axis's bins.
+  for (const key of state.histoCounts2d.keys()) {
+    const [row, col] = key.split(',').map(Number);
+    const geo = new THREE.BoxGeometry(barSizeX, 1, barSizeZ);
+    const mat = new THREE.MeshBasicMaterial({
+      color: barColor.clone(),
+      transparent: true,
+      opacity: state.barOpacity,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
 
-      mesh.position.set(axisA.posFor(col), 0, axisB.posFor(row));
-      mesh.scale.y = 0.0001;
-      mesh.userData = { row, col };
-      scene.add(mesh);
+    mesh.position.set(axisA.posFor(col), 0, axisB.posFor(row));
+    mesh.scale.y = 0.0001;
+    mesh.userData = { row, col };
+    scene.add(mesh);
 
-      const edgeGeo = new THREE.EdgesGeometry(geo);
-      const edgeMat = new THREE.LineBasicMaterial({
-        color: edgeColor.clone(),
-        transparent: true,
-        opacity: state.barOpacity,
-      });
-      const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
-      mesh.add(edgeLines);
-      mesh.userData.edgeLines = edgeLines;
+    const edgeGeo = new THREE.EdgesGeometry(geo);
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: edgeColor.clone(),
+      transparent: true,
+      opacity: state.barOpacity,
+    });
+    const edgeLines = new THREE.LineSegments(edgeGeo, edgeMat);
+    mesh.add(edgeLines);
+    mesh.userData.edgeLines = edgeLines;
 
-      rowMeshes.push(mesh);
-    }
-    barMeshes.push(rowMeshes);
+    barMeshes.push(mesh);
   }
 
   // Scaffolding (axis lines, tick labels, row markers) is sized to the span the
@@ -751,7 +753,7 @@ function initHistogram() {
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycaster.setFromCamera(pointer, camera);
-    const hit = raycaster.intersectObjects(barMeshes.flat(), false)[0];
+    const hit = raycaster.intersectObjects(barMeshes, false)[0];
 
     if (!hit) {
       tooltip.style.display = 'none';
@@ -759,9 +761,8 @@ function initHistogram() {
     }
 
     const { row, col } = hit.object.userData;
-    const flat = state.histoCounts2d.flat();
-    const total = flat.reduce((a, b) => a + b, 0);
-    const prob = total > 0 ? state.histoCounts2d[row][col] / total : 0;
+    const total = Array.from(state.histoCounts2d.values()).reduce((a, b) => a + b, 0);
+    const prob = total > 0 ? (state.histoCounts2d.get(`${row},${col}`) || 0) / total : 0;
     tooltip.textContent = prob.toFixed(3);
     tooltip.style.display = 'block';
     tooltip.style.left = `${e.clientX - rect.left}px`;
@@ -897,27 +898,22 @@ function buildMomentDataset(v, order) {
 // =============================================================================
 
 function updateHistogram() {
-  const flat = state.histoCounts2d.flat();
-  const total = flat.reduce((a, b) => a + b, 0);
+  const total = Array.from(state.histoCounts2d.values()).reduce((a, b) => a + b, 0);
 
-  for (let row = 0; row < barMeshes.length; row++) {
-    for (let col = 0; col < barMeshes[row].length; col++) {
-      const h = total > 0 ? state.histoCounts2d[row][col] / total : 0;
-      const mesh = barMeshes[row][col];
-      mesh.scale.y = Math.max(h, 0.0001);
-      mesh.position.y = h / 2;
-    }
+  for (const mesh of barMeshes) {
+    const { row, col } = mesh.userData;
+    const h = total > 0 ? (state.histoCounts2d.get(`${row},${col}`) || 0) / total : 0;
+    mesh.scale.y = Math.max(h, 0.0001);
+    mesh.position.y = h / 2;
   }
 
   document.getElementById('event-count-badge').textContent = `Events: ${state.events.length}`;
 }
 
 function updateBarOpacity() {
-  for (const row of barMeshes) {
-    for (const mesh of row) {
-      mesh.material.opacity = state.barOpacity;
-      mesh.userData.edgeLines.material.opacity = state.barOpacity;
-    }
+  for (const mesh of barMeshes) {
+    mesh.material.opacity = state.barOpacity;
+    mesh.userData.edgeLines.material.opacity = state.barOpacity;
   }
 }
 
@@ -1087,15 +1083,10 @@ function addEvent(valuesByVarId) {
   state.events.push(valuesByVarId);
 
   let jointSurprisal = 0;
-  // Tracks, per variable id, whether this event landed in a bin that variable
-  // hadn't seen before — only possible for continuous vars, whose bin space is
-  // unbounded. That's the one case the histogram grid needs to grow to cover.
-  const newBinForVar = {};
   for (const v of state.variables) {
     const val = valuesByVarId[v.id];
     if (v.kind === 'continuous') {
       const idx = getBin(v.binCfg, val);
-      newBinForVar[v.id] = !v.counts.has(idx);
       const s = marginalSurprisalBinned(v.counts, idx);
       jointSurprisal += s;
       v.surprisalHistory.push(s);
@@ -1135,18 +1126,20 @@ function addEvent(valuesByVarId) {
 
   const { varA, varB } = getHistoAxisVars();
   if ((varA || varB) && (!varA || varA.id in valuesByVarId) && (!varB || varB.id in valuesByVarId)) {
-    const rangeExpanded = (varA && newBinForVar[varA.id]) || (varB && newBinForVar[varB.id]);
-    if (rangeExpanded) {
-      // A brand-new bin changes that axis's size, so the fixed-size bar-mesh
-      // grid can no longer just be indexed into — rebuild it (and the
-      // scaffolding around it) to the new range.
-      rebuildHistoGrid();
+    const axisA = axisDescriptor(varA);
+    const axisB = axisDescriptor(varB);
+    const col = varA ? axisA.indexFor(valuesByVarId[varA.id]) : 0;
+    const row = varB ? axisB.indexFor(valuesByVarId[varB.id]) : 0;
+    const key = `${row},${col}`;
+    if (state.histoCounts2d.has(key)) {
+      state.histoCounts2d.set(key, state.histoCounts2d.get(key) + 1);
     } else {
-      const axisA = axisDescriptor(varA);
-      const axisB = axisDescriptor(varB);
-      const col = varA ? axisA.indexFor(valuesByVarId[varA.id]) : 0;
-      const row = varB ? axisB.indexFor(valuesByVarId[varB.id]) : 0;
-      state.histoCounts2d[row][col] += 1;
+      // No bar exists yet for this cell — either axis grew a new bin, or
+      // this exact (varA bin, varB bin) pairing just hasn't happened before
+      // even though both bins individually already existed. Either way a
+      // new bar is needed, so rebuild the grid (and its scaffolding) rather
+      // than just bumping a count in place.
+      rebuildHistoGrid();
     }
   }
 
