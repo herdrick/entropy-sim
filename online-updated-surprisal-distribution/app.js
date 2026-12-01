@@ -423,33 +423,35 @@ function axisDescriptor(v) {
   }
   if (v.kind === 'continuous') {
     const { width } = v.binCfg;
-    const keys = Array.from(v.counts.keys());
-    const minBin = keys.length ? Math.min(...keys) : 0;
-    const maxBin = keys.length ? Math.max(...keys) : 0;
-    const size = maxBin - minBin + 1;
-    const edgeFor = (i) => (minBin + i) * width;
+    // Only bins that actually received an event get a column — a far-off
+    // outlier no longer forces every empty bin between it and the rest to be
+    // built too. Columns are sparse, but each one still sits at its bin's
+    // true position, so gaps between isolated bins are visually honest.
+    const bins = Array.from(v.counts.keys()).sort((a, b) => a - b);
+    if (bins.length === 0) bins.push(0); // nothing observed yet: one empty placeholder bin
+    const size = bins.length;
+    const colOfBin = new Map(bins.map((b, i) => [b, i]));
+    const leftEdge = bins[0] * width;
+    const rightEdge = (bins[size - 1] + 1) * width;
     return {
       size,
-      posFor: (i) => (edgeFor(i) + edgeFor(i + 1)) / 2,
+      posFor: (i) => (bins[i] + 0.5) * width,
       barSize: width * 0.9,
-      edgeFor,
       ticks: [
-        { pos: edgeFor(0), label: formatBinEdge(edgeFor(0)) },
-        { pos: edgeFor(size), label: formatBinEdge(edgeFor(size)) },
+        { pos: leftEdge, label: formatBinEdge(leftEdge) },
+        { pos: rightEdge, label: formatBinEdge(rightEdge) },
       ],
       name: `${v.label} (continuous)`,
-      indexFor: (value) => getBin(v.binCfg, value) - minBin,
-      extent: { min: edgeFor(0), max: edgeFor(size) },
+      indexFor: (value) => colOfBin.get(getBin(v.binCfg, value)),
+      extent: { min: leftEdge, max: rightEdge },
     };
   }
   const size = v.alphabetSize;
   const step = 1 / size;
-  const edgeFor = (i) => i * step;
   return {
     size,
     posFor: (i) => (i + 0.5) * step,
     barSize: step * 0.9,
-    edgeFor,
     ticks: Array.from({ length: size }, (_, i) => ({ pos: (i + 0.5) * step, label: categoryLabel(i) })),
     name: `${v.label} (categorical)`,
     indexFor: (value) => value,
@@ -618,13 +620,17 @@ function buildHistogramGrid() {
   scene.add(yAxis);
   gridHelperObjects.push(yAxis);
 
-  // Row-boundary markers along the depth axis (only meaningful with a second variable)
-  if (varB) {
+  // Row-boundary markers along the depth axis — only meaningful for a
+  // categorical varB, whose rows are fixed, contiguous slots. A continuous
+  // varB's rows are sparse (only observed bins get a column), so adjacent
+  // columns aren't necessarily adjacent bins — there's no shared edge to
+  // mark between them — so this is skipped for that case.
+  if (varB && varB.kind === 'categorical') {
     const markerMat = new THREE.LineDashedMaterial({
       color: 0xaaaaaa, transparent: true, opacity: 0.4, dashSize: 0.02, gapSize: 0.01,
     });
     for (let row = 0; row <= axisB.size; row++) {
-      const z = axisB.edgeFor(row);
+      const z = row / axisB.size;
       const geo = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(xStart, 0, z), new THREE.Vector3(xEnd, 0, z),
       ]);
