@@ -97,14 +97,19 @@ function getBin(binCfg, value) {
 //
 // Every probability below is the smoothed estimate
 //
-//     p(cell) = (count + α) / (n + α·K)
+//     p(value) = (count + α) / (n + α·K)
 //
-// where n is the total count and K is the number of cells in the "smoothing
-// universe". α = 1 is Laplace (add-one), α = 0.5 is Jeffreys, and α = 0 is
-// no smoothing at all (plain empirical frequencies). With α = 0 a cell never
-// seen before has p = 0, so its surprisal is +Infinity; and before anything
-// has been seen (n = 0) there's no distribution at all, so the surprisal is
-// null rather than a number.
+// where n is the total count and K is the number of distinct values observed
+// so far (plus one, when scoring a value that hasn't been observed yet). The
+// model assumes nothing beyond the data already seen: not a categorical
+// variable's alphabet size, not the range of a continuous variable's bins,
+// not the product of those for the joint. Every variable — and the joint —
+// is treated identically.
+//
+// α = 1 is Laplace (add-one), α = 0.5 is Jeffreys, and α = 0 is no smoothing
+// at all (plain empirical frequencies). With α = 0 a value never seen before
+// has p = 0, so its surprisal is +Infinity; and before anything has been seen
+// (n = 0) there's no distribution at all, so the surprisal is null.
 
 function smoothedProb(count, n, K, alpha) {
   const denom = n + alpha * K;
@@ -112,56 +117,36 @@ function smoothedProb(count, n, K, alpha) {
   return (count + alpha) / denom;
 }
 
-// -log2(p), with p = 0 -> Infinity and "no distribution yet" (NaN) -> null.
-function surprisalOfProb(p) {
-  if (Number.isNaN(p)) return null;
-  return -Math.log2(p);
+// Only the values that have actually occurred (a categorical variable's
+// counts array has a slot for every letter, seen or not).
+function observedCounts(counts) {
+  return Array.from(counts).filter(c => c > 0);
 }
 
-// Contribution of `cells` cells each of probability p to the entropy, using
-// the 0·log 0 = 0 convention.
-function entropyTerm(p, cells = 1) {
-  return p > 0 ? -cells * p * Math.log2(p) : 0;
-}
-
-// Entropy of a variable's counts, smoothed over every slot in `counts` — for
-// a categorical variable that's its whole alphabet (zero-count slots included);
-// for a continuous variable it's the bins observed so far.
+// Entropy of the smoothed distribution over the values observed so far.
+// `counts` is any iterable of per-value counts (array or Map.values()).
 function entropyOfCounts(counts, alpha) {
-  const n = counts.reduce((a, b) => a + b, 0);
+  const seen = observedCounts(counts);
+  const n = seen.reduce((a, b) => a + b, 0);
   let h = 0;
-  for (const c of counts) h += entropyTerm(smoothedProb(c, n, counts.length, alpha));
+  for (const c of seen) {
+    const p = smoothedProb(c, n, seen.length, alpha);
+    if (p > 0) h -= p * Math.log2(p);
+  }
   return h;
 }
 
-// Surprisal of a single value against a variable's own (smoothed) counts,
-// evaluated BEFORE that count is incremented for the new event.
-function marginalSurprisal(counts, idx, alpha) {
-  const n = counts.reduce((a, b) => a + b, 0);
-  return surprisalOfProb(smoothedProb(counts[idx], n, counts.length, alpha));
-}
-
-// Same smoothing as marginalSurprisal, but for a continuous variable's counts
-// (a bin-index -> count Map, since the bin space is unbounded). There's no
-// fixed "number of possible bins" to smooth over, so the smoothing universe
-// is the set of bins actually observed so far — growing by one each time a
-// genuinely new bin shows up (including, possibly, `idx` itself right now).
-function marginalSurprisalBinned(counts, idx, alpha) {
-  const raw = counts.get(idx) || 0;
-  const isNewBin = !counts.has(idx);
-  const n = Array.from(counts.values()).reduce((a, b) => a + b, 0);
-  const K = counts.size + (isNewBin ? 1 : 0);
-  return surprisalOfProb(smoothedProb(raw, n, K, alpha));
-}
-
-// Number of distinct joint cells the joint entropy is smoothed over, as a
-// product of each variable's alphabet size — only meaningful when every
-// variable has one (i.e. all-categorical). With any continuous (unbounded)
-// variable in the mix there's no fixed total, so this returns null and
-// jointEntropyOfCounts falls back to smoothing over cells observed so far.
-function totalJointCells() {
-  if (state.variables.some(v => v.kind === 'continuous')) return null;
-  return state.variables.reduce((acc, v) => acc * v.alphabetSize, 1);
+// Surprisal of a value whose count so far is `count`, against the smoothed
+// distribution over `counts` — evaluated BEFORE that count is incremented for
+// the new event. A value not seen before (count 0) joins the smoothing
+// universe, so K grows by one for it.
+function surprisalOfCount(counts, count, alpha) {
+  const seen = observedCounts(counts);
+  const n = seen.reduce((a, b) => a + b, 0);
+  const K = seen.length + (count === 0 ? 1 : 0);
+  const p = smoothedProb(count, n, K, alpha);
+  if (Number.isNaN(p)) return null;
+  return -Math.log2(p); // p = 0 -> Infinity
 }
 
 function jointCellKey(valuesByVarId) {
@@ -175,59 +160,32 @@ function hasAllCurrentVars(valuesByVarId) {
   return state.variables.every(v => v.id in valuesByVarId);
 }
 
-// Entropy of the empirical joint distribution over `counts` (a Map of
-// observed joint-cell key -> count), smoothed over all `totalCells` possible
-// cells, `n` of which have actually been observed. `totalCells` is null when
-// the joint space is unbounded (any continuous variable involved) — then the
-// smoothing universe is just the cells observed so far (`counts.size`), with
-// no further "unobserved cells" term.
-function jointEntropyOfCounts(counts, n, totalCells, alpha) {
-  const K = totalCells === null ? counts.size : totalCells;
-  let h = 0;
-  for (const c of counts.values()) h += entropyTerm(smoothedProb(c, n, K, alpha));
-  const unobservedCells = K - counts.size;
-  if (unobservedCells > 0) h += entropyTerm(smoothedProb(0, n, K, alpha), unobservedCells);
-  return h;
-}
-
-// Surprisal of the joint cell identified by `key` against the joint
-// distribution's own (smoothed) counts, evaluated BEFORE that cell's count is
-// incremented for the new event — same smoothing convention as
-// marginalSurprisal/marginalSurprisalBinned, generalized to jointEntropyOfCounts's
-// notion of "cells in the smoothing universe" (a fixed total when every variable
-// is categorical, otherwise the set of joint cells observed so far, growing by
-// one when `key` itself is new).
-function jointSurprisalOfCounts(counts, n, key, totalCells, alpha) {
-  const raw = counts.get(key) || 0;
-  const isNewCell = !counts.has(key);
-  const K = totalCells === null ? counts.size + (isNewCell ? 1 : 0) : totalCells;
-  return surprisalOfProb(smoothedProb(raw, n, K, alpha));
-}
-
 // Rebuilds the joint entropy & joint surprisal histories from scratch by
 // replaying state.events — needed whenever the set of variables or any
-// variable's cardinality changes, since past joint-cell assignments are
+// variable's binning changes, since past joint-cell assignments are
 // invalidated by those changes. Each event is replayed with the smoothing α
 // that was in effect when it originally happened, so changing α never
 // rewrites the past.
 function rebuildJointHistories() {
   state.jointCounts = new Map();
-  state.jointN = 0;
   state.jointEntropyHistory = new Array(state.events.length).fill(null);
   state.jointSurprisalHistory = new Array(state.events.length).fill(null);
   if (state.variables.length === 0) return;
 
-  const totalCells = totalJointCells();
   for (let i = 0; i < state.events.length; i++) {
     const ev = state.events[i];
     if (!hasAllCurrentVars(ev)) continue;
-    const alpha = state.alphaHistory[i];
-    const key = jointCellKey(ev);
-    state.jointSurprisalHistory[i] = jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells, alpha);
-    state.jointCounts.set(key, (state.jointCounts.get(key) || 0) + 1);
-    state.jointN++;
-    state.jointEntropyHistory[i] = jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells, alpha);
+    recordJointEvent(ev, state.alphaHistory[i], i);
   }
+}
+
+// Scores one event against the joint counts so far, then adds it to them.
+function recordJointEvent(valuesByVarId, alpha, i) {
+  const key = jointCellKey(valuesByVarId);
+  const count = state.jointCounts.get(key) || 0;
+  state.jointSurprisalHistory[i] = surprisalOfCount(state.jointCounts.values(), count, alpha);
+  state.jointCounts.set(key, count + 1);
+  state.jointEntropyHistory[i] = entropyOfCounts(state.jointCounts.values(), alpha);
 }
 
 // =============================================================================
@@ -386,7 +344,6 @@ const state = {
   histoVarB: null,
   histoCounts2d: new Map(), // "row,col" -> count; only cells that actually occurred have an entry
   jointCounts: new Map(), // joint cell key -> count, over the current set of variables
-  jointN: 0, // number of events counted into jointCounts so far
   jointEntropyHistory: [], // one entry per event; null before all current variables existed
   jointSurprisalHistory: [], // one entry per event; null before all current variables existed
   momentVarId: null,
@@ -1228,11 +1185,11 @@ function addEvent(valuesByVarId) {
     const val = valuesByVarId[v.id];
     if (v.kind === 'continuous') {
       const idx = getBin(v.binCfg, val);
-      const s = marginalSurprisalBinned(v.counts, idx, alpha);
+      const s = surprisalOfCount(v.counts.values(), v.counts.get(idx) || 0, alpha);
       jointSurprisal = (s === null || jointSurprisal === null) ? null : jointSurprisal + s;
       v.surprisalHistory.push(s);
       v.counts.set(idx, (v.counts.get(idx) || 0) + 1);
-      v.entropyHistory.push(entropyOfCounts(Array.from(v.counts.values()), alpha));
+      v.entropyHistory.push(entropyOfCounts(v.counts.values(), alpha));
 
       const n = ownValues(v).length;
       for (const key of Object.keys(v.momentsCache)) {
@@ -1246,7 +1203,7 @@ function addEvent(valuesByVarId) {
       }
     } else {
       const idx = val;
-      const s = marginalSurprisal(v.counts, idx, alpha);
+      const s = surprisalOfCount(v.counts, v.counts[idx], alpha);
       jointSurprisal = (s === null || jointSurprisal === null) ? null : jointSurprisal + s;
       v.surprisalHistory.push(s);
       v.counts[idx] += 1;
@@ -1256,16 +1213,10 @@ function addEvent(valuesByVarId) {
 
   state.surprisalHistory.push(jointSurprisal);
 
+  state.jointSurprisalHistory.push(null);
+  state.jointEntropyHistory.push(null);
   if (state.variables.length > 0 && hasAllCurrentVars(valuesByVarId)) {
-    const key = jointCellKey(valuesByVarId);
-    const totalCells = totalJointCells();
-    state.jointSurprisalHistory.push(jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells, alpha));
-    state.jointCounts.set(key, (state.jointCounts.get(key) || 0) + 1);
-    state.jointN++;
-    state.jointEntropyHistory.push(jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells, alpha));
-  } else {
-    state.jointSurprisalHistory.push(null);
-    state.jointEntropyHistory.push(null);
+    recordJointEvent(valuesByVarId, alpha, state.events.length - 1);
   }
 
   const { varA, varB } = getHistoAxisVars();
