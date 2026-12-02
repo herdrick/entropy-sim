@@ -35,7 +35,7 @@
     .app-layout {
       display: grid;
       grid-template-columns: 1fr;
-      grid-template-rows: auto minmax(600px, 1fr);
+      grid-template-rows: auto minmax(600px, 1fr) auto;
       min-height: calc(100vh - 40px);
       gap: 8px;
       padding: 0 8px 8px;
@@ -462,6 +462,66 @@
       accent-color: #e94560;
     }
 
+    /* Event detail panel (row 3 — collapsed to nothing until an event is selected) */
+    .event-detail-panel {
+      display: none;
+      order: 3;
+      max-height: 220px;
+    }
+
+    .event-detail-panel.visible {
+      display: flex;
+    }
+
+    .event-detail-content {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+    }
+
+    .event-detail-row {
+      display: grid;
+      grid-template-columns: 170px 1fr auto auto;
+      gap: 14px;
+      align-items: baseline;
+      font-size: 0.8rem;
+      padding: 5px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .event-detail-row.event-detail-joint {
+      background: rgba(226, 216, 16, 0.08);
+    }
+
+    .edr-label {
+      color: #fff;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .edr-kind {
+      color: #888;
+      font-weight: 400;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .edr-value {
+      color: #ccc;
+      font-family: 'SF Mono', 'Consolas', monospace;
+      font-size: 0.78rem;
+    }
+
+    .edr-stat {
+      color: #aaa;
+      font-family: 'SF Mono', 'Consolas', monospace;
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+
     /* Variable cards */
     #variables-list {
       display: flex;
@@ -665,6 +725,17 @@
             <canvas id="moments-canvas"></canvas>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Event detail panel: populated and shown when a surprisal-pane dot is clicked -->
+    <div class="panel event-detail-panel" id="event-detail-panel">
+      <div class="panel-title">
+        <span id="event-detail-title">Event detail</span>
+        <button class="remove-var-btn" id="event-detail-close" title="Close">&times;</button>
+      </div>
+      <div class="panel-body">
+        <div class="event-detail-content" id="event-detail-content"></div>
       </div>
     </div>
 

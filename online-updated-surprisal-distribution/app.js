@@ -373,6 +373,7 @@ const state = {
   entropyLogScale: false,
   surprisalLogScale: false,
   timer: null,
+  selectedEventIdx: null, // index into state.events of the event selected from the surprisal pane, or null
 };
 
 function findVariable(id) {
@@ -392,6 +393,7 @@ function ownValues(v) {
 function resetData() {
   state.events = [];
   state.surprisalHistory = [];
+  state.selectedEventIdx = null;
   for (const v of state.variables) {
     v.entropyHistory = [];
     v.surprisalHistory = [];
@@ -507,6 +509,47 @@ function rebuildHistoGrid() {
     }
   }
   buildHistogramGrid();
+}
+
+function eventVariableIds(event) {
+  return state.variables.filter(v => v.id in event).map(v => v.id);
+}
+
+// Switches the histogram's axis pair to variable(s) the given event actually
+// has values for, if the current pair doesn't already cover it (e.g. the
+// event predates one of the currently-shown variables, or an axis is unset).
+// Left as-is once set — a later deselect doesn't revert it.
+function alignHistoVarsToEvent(event) {
+  const covered = eventVariableIds(event);
+  if (covered.length === 0) return;
+  let { histoVarA: a, histoVarB: b } = state;
+  const aOk = a !== null && covered.includes(a);
+  const bOk = b !== null && covered.includes(b);
+  if (aOk && bOk) return;
+  const available = covered.filter(id => id !== a && id !== b);
+  if (!aOk) a = available.shift() ?? null;
+  if (!bOk) b = available.shift() ?? null;
+  state.histoVarA = a;
+  state.histoVarB = b;
+  renderHistoSelectors();
+  rebuildHistoGrid();
+}
+
+// The "row,col" key of the single histogram cell the selected event falls
+// into, under the current axis pair — null if nothing is selected, or if the
+// current axes still can't represent the selection (e.g. neither axis holds
+// a variable this event has a value for).
+function selectedHistoCellKey() {
+  if (state.selectedEventIdx === null) return null;
+  const event = state.events[state.selectedEventIdx];
+  const { varA, varB } = getHistoAxisVars();
+  if (varA && !(varA.id in event)) return null;
+  if (varB && !(varB.id in event)) return null;
+  const axisA = axisDescriptor(varA);
+  const axisB = axisDescriptor(varB);
+  const col = varA ? axisA.indexFor(event[varA.id]) : 0;
+  const row = varB ? axisB.indexFor(event[varB.id]) : 0;
+  return `${row},${col}`;
 }
 
 // =============================================================================
@@ -824,6 +867,52 @@ function initHistogram() {
 
 let entropyChart, surprisalChart, momentsChart;
 
+// Draws a dashed vertical marker at the selected event's position, so the
+// entropy/moments panes show *where* a surprisal-pane selection falls even
+// though they don't have a per-event dot of their own to click. `mapIndex`
+// (per-chart plugin option) translates the globally-selected event index
+// into that chart's own x-position when the two don't line up 1:1 — the
+// moments chart's x-axis only counts events since its variable was added,
+// not every event — and returning null means "this chart has nothing to
+// show for that event."
+const selectedEventLinePlugin = {
+  id: 'selectedEventLine',
+  afterDatasetsDraw(chart, _args, pluginOpts) {
+    if (state.selectedEventIdx === null) return;
+    const localIdx = pluginOpts.mapIndex ? pluginOpts.mapIndex(state.selectedEventIdx) : state.selectedEventIdx;
+    if (localIdx === null || localIdx < 0 || localIdx >= chart.data.labels.length) return;
+    const xScale = chart.scales.x;
+    const yScale = chart.scales.y;
+    if (!xScale || !yScale) return;
+    const x = xScale.getPixelForValue(localIdx);
+    if (!Number.isFinite(x)) return;
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.strokeStyle = COLORS.accent;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, yScale.top);
+    ctx.lineTo(x, yScale.bottom);
+    ctx.stroke();
+    ctx.restore();
+  },
+};
+
+// Resolves a dot clicked on the surprisal (scatter) chart to the global
+// event index it belongs to, and selects that event — any series' dot for
+// event #42 (a variable's own, or the joint one) selects event #42 alike.
+function handleSurprisalClick(evt, _elements, chart) {
+  const points = chart.getElementsAtEventForMode(evt, 'nearest', { intersect: true }, true);
+  if (points.length === 0) return;
+  const { datasetIndex, index } = points[0];
+  const point = chart.data.datasets[datasetIndex].data[index];
+  if (!point || typeof point.x !== 'number') return;
+  const idx = Math.round(point.x) - 1;
+  if (idx < 0 || idx >= state.events.length) return;
+  selectEvent(idx);
+}
+
 function initCharts() {
   Chart.defaults.color = '#aaaaaa';
   Chart.defaults.borderColor = 'rgba(255,255,255,0.1)';
@@ -831,6 +920,7 @@ function initCharts() {
   entropyChart = new Chart(document.getElementById('entropy-canvas'), {
     type: 'line',
     data: { labels: [], datasets: [] },
+    plugins: [selectedEventLinePlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -841,6 +931,7 @@ function initCharts() {
       },
       plugins: {
         legend: { display: true, labels: { usePointStyle: true, pointStyle: 'line', boxWidth: 20, font: { size: 9 } } },
+        selectedEventLine: {},
       },
     },
   });
@@ -852,6 +943,10 @@ function initCharts() {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
+      onClick: handleSurprisalClick,
+      onHover: (evt, elements) => {
+        evt.native.target.style.cursor = elements.length ? 'pointer' : '';
+      },
       scales: {
         x: { title: { display: true, text: 'Events' }, min: 1, max: 10 },
         y: { title: { display: true, text: 'Surprisal (bits)' }, min: 0, max: 8, ticks: {} },
@@ -865,6 +960,7 @@ function initCharts() {
   momentsChart = new Chart(document.getElementById('moments-canvas'), {
     type: 'line',
     data: { labels: [], datasets: [] },
+    plugins: [selectedEventLinePlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -875,6 +971,18 @@ function initCharts() {
       },
       plugins: {
         legend: { display: true, labels: { usePointStyle: true, boxWidth: 12, font: { size: 9 } } },
+        // The moments x-axis only counts events since this variable was
+        // added, so a global event index has to be re-counted into that
+        // narrower local axis (or dropped, if this event predates the
+        // variable currently shown).
+        selectedEventLine: {
+          mapIndex: (idx) => {
+            const v = findVariable(state.momentVarId);
+            const ev = v && state.events[idx];
+            if (!v || !ev || !(v.id in ev)) return null;
+            return state.events.slice(0, idx + 1).filter(e => v.id in e).length - 1;
+          },
+        },
       },
     },
   });
@@ -905,14 +1013,23 @@ function updateHistogram() {
     mesh.scale.y = Math.max(h, 0.0001);
     mesh.position.y = h / 2;
   }
+  updateBarOpacity();
 
   document.getElementById('event-count-badge').textContent = `Events: ${state.events.length}`;
 }
 
+// While an event is selected, this overrides the user's opacity slider:
+// the matching bar is forced fully visible and every other bar is forced
+// down near-invisible, regardless of where the slider sits.
 function updateBarOpacity() {
+  const selectedKey = selectedHistoCellKey();
   for (const mesh of barMeshes) {
-    mesh.material.opacity = state.barOpacity;
-    mesh.userData.edgeLines.material.opacity = state.barOpacity;
+    const key = `${mesh.userData.row},${mesh.userData.col}`;
+    const opacity = state.selectedEventIdx !== null
+      ? (key === selectedKey ? 1 : 0.06)
+      : state.barOpacity;
+    mesh.material.opacity = opacity;
+    mesh.userData.edgeLines.material.opacity = opacity;
   }
 }
 
@@ -1024,6 +1141,27 @@ function cumulativeAverage(points) {
   });
 }
 
+function hexToRgba(hex, alpha) {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+// Per-point radius/color for a surprisal scatter dataset: while an event is
+// selected, every point dims down to near-invisible except the selected
+// one, which grows — rather than removing the others outright, so the shape
+// of the stream stays visible for context.
+function pointSelectionStyle(points, color) {
+  if (state.selectedEventIdx === null) return { radii: 2.5, colors: color };
+  const isSelected = (p) => Math.round(p.x) - 1 === state.selectedEventIdx;
+  return {
+    radii: points.map(p => isSelected(p) ? 6 : 1.5),
+    colors: points.map(p => isSelected(p) ? color : hexToRgba(color, 0.12)),
+  };
+}
+
 function updateSurprisalChart() {
   const hiddenLabels = captureHiddenLabels(surprisalChart);
   const datasets = [];
@@ -1033,13 +1171,14 @@ function updateSurprisalChart() {
     const points = v.surprisalHistory
       .map((s, idx) => ({ x: idx + 1, y: s }))
       .filter(p => p.y !== null);
+    const style = pointSelectionStyle(points, color);
     datasets.push({
       label: `s(${v.label})`,
       data: points,
-      backgroundColor: color,
-      borderColor: color,
+      backgroundColor: style.colors,
+      borderColor: style.colors,
       pointStyle: 'circle',
-      pointRadius: 2.5,
+      pointRadius: style.radii,
     });
     datasets.push({
       label: `avg s(${v.label})`,
@@ -1058,13 +1197,14 @@ function updateSurprisalChart() {
     // only equals the true joint surprisal below when the variables are
     // independent.
     const sumMarginalsPoints = state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }));
+    const sumStyle = pointSelectionStyle(sumMarginalsPoints, COLORS.jointAlt);
     datasets.push({
       label: 's(sum marginals)',
       data: sumMarginalsPoints,
-      backgroundColor: COLORS.jointAlt,
-      borderColor: COLORS.jointAlt,
+      backgroundColor: sumStyle.colors,
+      borderColor: sumStyle.colors,
       pointStyle: 'circle',
-      pointRadius: 2.5,
+      pointRadius: sumStyle.radii,
     });
     datasets.push({
       label: 'avg s(sum marginals)',
@@ -1080,13 +1220,14 @@ function updateSurprisalChart() {
     const jointPoints = state.jointSurprisalHistory
       .map((s, i) => ({ x: i + 1, y: s }))
       .filter(p => p.y !== null);
+    const jointStyle = pointSelectionStyle(jointPoints, COLORS.highlight);
     datasets.push({
       label: 's(joint)',
       data: jointPoints,
-      backgroundColor: COLORS.highlight,
-      borderColor: COLORS.highlight,
+      backgroundColor: jointStyle.colors,
+      borderColor: jointStyle.colors,
       pointStyle: 'circle',
-      pointRadius: 2.5,
+      pointRadius: jointStyle.radii,
     });
     datasets.push({
       label: 'avg s(joint)',
@@ -1174,11 +1315,68 @@ function updateMomentsChart() {
   restoreHiddenLabels(momentsChart, hiddenLabels);
 }
 
+function formatEventValue(v, event) {
+  const val = event[v.id];
+  if (v.kind === 'continuous') {
+    const idx = getBin(v.binCfg, val);
+    const lo = idx * v.binCfg.width;
+    const hi = lo + v.binCfg.width;
+    return `${val.toFixed(4)} (bin [${formatBinEdge(lo)}, ${formatBinEdge(hi)}))`;
+  }
+  return `${categoryLabel(val)} (index ${val})`;
+}
+
+function updateEventDetail() {
+  const panel = document.getElementById('event-detail-panel');
+  const idx = state.selectedEventIdx;
+  if (idx === null) {
+    panel.classList.remove('visible');
+    return;
+  }
+  panel.classList.add('visible');
+  document.getElementById('event-detail-title').textContent = `Event #${idx + 1} detail`;
+
+  const event = state.events[idx];
+  const content = document.getElementById('event-detail-content');
+  content.innerHTML = '';
+
+  for (const v of state.variables) {
+    if (!(v.id in event)) continue;
+    const row = document.createElement('div');
+    row.className = 'event-detail-row';
+    row.innerHTML = `
+      <span class="edr-label">${v.label} <span class="edr-kind">${v.kind}</span></span>
+      <span class="edr-value">${formatEventValue(v, event)}</span>
+      <span class="edr-stat">s = ${v.surprisalHistory[idx].toFixed(3)} bits</span>
+      <span class="edr-stat">H after = ${v.entropyHistory[idx].toFixed(3)} bits</span>
+    `;
+    content.appendChild(row);
+  }
+
+  if (state.variables.length > 1) {
+    const row = document.createElement('div');
+    row.className = 'event-detail-row event-detail-joint';
+    const jointS = state.jointSurprisalHistory[idx];
+    const jointH = state.jointEntropyHistory[idx];
+    const jointText = jointS !== null
+      ? `s(joint) = ${jointS.toFixed(3)} bits, H(joint) after = ${jointH.toFixed(3)} bits`
+      : 's(joint): n/a (event missing a current variable)';
+    row.innerHTML = `
+      <span class="edr-label">Joint</span>
+      <span class="edr-value"></span>
+      <span class="edr-stat">s(sum marginals) = ${state.surprisalHistory[idx].toFixed(3)} bits</span>
+      <span class="edr-stat">${jointText}</span>
+    `;
+    content.appendChild(row);
+  }
+}
+
 function updateAll() {
   updateHistogram();
   updateEntropyChart();
   updateSurprisalChart();
   updateMomentsChart();
+  updateEventDetail();
 }
 
 // =============================================================================
@@ -1280,6 +1478,30 @@ function stopTimer() {
     clearInterval(state.timer);
     state.timer = null;
   }
+}
+
+// =============================================================================
+// Event selection (surprisal-pane click-through detail view)
+// =============================================================================
+
+function selectEvent(idx) {
+  if (idx === state.selectedEventIdx) {
+    deselectEvent();
+    return;
+  }
+  if (state.playing) {
+    state.playing = false;
+    document.getElementById('btn-play').textContent = 'Play';
+    stopTimer();
+  }
+  state.selectedEventIdx = idx;
+  alignHistoVarsToEvent(state.events[idx]);
+  updateAll();
+}
+
+function deselectEvent() {
+  state.selectedEventIdx = null;
+  updateAll();
 }
 
 // =============================================================================
@@ -1560,6 +1782,8 @@ function initControls() {
     resetData();
     updateAll();
   });
+
+  document.getElementById('event-detail-close').addEventListener('click', deselectEvent);
 
   const opacitySlider = document.getElementById('bar-opacity-slider');
   opacitySlider.value = String(state.barOpacity);
