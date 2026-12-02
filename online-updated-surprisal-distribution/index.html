@@ -398,6 +398,25 @@
       margin-top: 4px;
     }
 
+    .smoothing-inputs {
+      display: flex;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .smoothing-inputs select, .smoothing-inputs input {
+      flex: 1;
+      min-width: 0;
+      background: #0f3460;
+      color: #fff;
+      border: 1px solid #2a3a6a;
+      border-radius: 4px;
+      padding: 3px 4px;
+      font-size: 0.8rem;
+    }
+
+    .smoothing-inputs input[hidden] { display: none; }
+
     /* Source radios */
     .source-group {
       display: flex;
@@ -680,6 +699,19 @@
             <span id="speed-value">10</span> events/second
           </label>
           <input type="range" id="speed-slider" min="0" max="1000" value="333">
+        </div>
+
+        <div class="slider-group smoothing-group" title="Additive smoothing pseudocount α: p = (count + α) / (n + α·K). Applies to events from now on.">
+          <label for="smoothing-select">Smoothing (α)</label>
+          <div class="smoothing-inputs">
+            <select id="smoothing-select">
+              <option value="0">None (α = 0)</option>
+              <option value="0.5">Jeffreys (α = ½)</option>
+              <option value="1" selected>Laplace (α = 1)</option>
+              <option value="custom">Custom…</option>
+            </select>
+            <input type="number" id="smoothing-custom" min="0" step="0.1" value="1" hidden>
+          </div>
         </div>
 
         <div class="add-event-group">

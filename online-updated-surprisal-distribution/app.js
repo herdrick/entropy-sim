@@ -92,39 +92,66 @@ function getBin(binCfg, value) {
 }
 
 // =============================================================================
-// Entropy & Surprisal Math (all in bits, Laplace/add-1 smoothed)
+// Entropy & Surprisal Math (all in bits, additive/Lidstone smoothing)
 // =============================================================================
+//
+// Every probability below is the smoothed estimate
+//
+//     p(cell) = (count + α) / (n + α·K)
+//
+// where n is the total count and K is the number of cells in the "smoothing
+// universe". α = 1 is Laplace (add-one), α = 0.5 is Jeffreys, and α = 0 is
+// no smoothing at all (plain empirical frequencies). With α = 0 a cell never
+// seen before has p = 0, so its surprisal is +Infinity; and before anything
+// has been seen (n = 0) there's no distribution at all, so the surprisal is
+// null rather than a number.
 
-function entropyOfCounts(counts) {
-  const smoothed = counts.map(c => c + 1);
-  const total = smoothed.reduce((a, b) => a + b, 0);
+function smoothedProb(count, n, K, alpha) {
+  const denom = n + alpha * K;
+  if (denom === 0) return NaN;
+  return (count + alpha) / denom;
+}
+
+// -log2(p), with p = 0 -> Infinity and "no distribution yet" (NaN) -> null.
+function surprisalOfProb(p) {
+  if (Number.isNaN(p)) return null;
+  return -Math.log2(p);
+}
+
+// Contribution of `cells` cells each of probability p to the entropy, using
+// the 0·log 0 = 0 convention.
+function entropyTerm(p, cells = 1) {
+  return p > 0 ? -cells * p * Math.log2(p) : 0;
+}
+
+// Entropy of a variable's counts, smoothed over every slot in `counts` — for
+// a categorical variable that's its whole alphabet (zero-count slots included);
+// for a continuous variable it's the bins observed so far.
+function entropyOfCounts(counts, alpha) {
+  const n = counts.reduce((a, b) => a + b, 0);
   let h = 0;
-  for (const s of smoothed) {
-    const p = s / total;
-    h -= p * Math.log2(p);
-  }
+  for (const c of counts) h += entropyTerm(smoothedProb(c, n, counts.length, alpha));
   return h;
 }
 
 // Surprisal of a single value against a variable's own (smoothed) counts,
 // evaluated BEFORE that count is incremented for the new event.
-function marginalSurprisal(counts, idx) {
-  const smoothed = counts.map(c => c + 1);
-  const total = smoothed.reduce((a, b) => a + b, 0);
-  return -Math.log2(smoothed[idx] / total);
+function marginalSurprisal(counts, idx, alpha) {
+  const n = counts.reduce((a, b) => a + b, 0);
+  return surprisalOfProb(smoothedProb(counts[idx], n, counts.length, alpha));
 }
 
-// Same Laplace smoothing as marginalSurprisal, but for a continuous variable's
-// counts (a bin-index -> count Map, since the bin space is unbounded). There's
-// no fixed "number of possible bins" to smooth over, so the smoothing universe
+// Same smoothing as marginalSurprisal, but for a continuous variable's counts
+// (a bin-index -> count Map, since the bin space is unbounded). There's no
+// fixed "number of possible bins" to smooth over, so the smoothing universe
 // is the set of bins actually observed so far — growing by one each time a
 // genuinely new bin shows up (including, possibly, `idx` itself right now).
-function marginalSurprisalBinned(counts, idx) {
+function marginalSurprisalBinned(counts, idx, alpha) {
   const raw = counts.get(idx) || 0;
   const isNewBin = !counts.has(idx);
-  const sumRaw = Array.from(counts.values()).reduce((a, b) => a + b, 0);
-  const total = sumRaw + counts.size + (isNewBin ? 1 : 0);
-  return -Math.log2((raw + 1) / total);
+  const n = Array.from(counts.values()).reduce((a, b) => a + b, 0);
+  const K = counts.size + (isNewBin ? 1 : 0);
+  return surprisalOfProb(smoothedProb(raw, n, K, alpha));
 }
 
 // Number of distinct joint cells the joint entropy is smoothed over, as a
@@ -149,47 +176,40 @@ function hasAllCurrentVars(valuesByVarId) {
 }
 
 // Entropy of the empirical joint distribution over `counts` (a Map of
-// observed joint-cell key -> count), Laplace/add-1 smoothed over all
-// `totalCells` possible cells, `n` of which have actually been observed.
-// `totalCells` is null when the joint space is unbounded (any continuous
-// variable involved) — then the smoothing universe is just the cells
-// observed so far (`counts.size`), with no further "unobserved cells" term.
-function jointEntropyOfCounts(counts, n, totalCells) {
-  const cellsInUniverse = totalCells === null ? counts.size : totalCells;
-  const smoothedTotal = n + cellsInUniverse;
+// observed joint-cell key -> count), smoothed over all `totalCells` possible
+// cells, `n` of which have actually been observed. `totalCells` is null when
+// the joint space is unbounded (any continuous variable involved) — then the
+// smoothing universe is just the cells observed so far (`counts.size`), with
+// no further "unobserved cells" term.
+function jointEntropyOfCounts(counts, n, totalCells, alpha) {
+  const K = totalCells === null ? counts.size : totalCells;
   let h = 0;
-  for (const c of counts.values()) {
-    const p = (c + 1) / smoothedTotal;
-    h -= p * Math.log2(p);
-  }
-  if (totalCells !== null) {
-    const unobservedCells = totalCells - counts.size;
-    if (unobservedCells > 0) {
-      const p = 1 / smoothedTotal;
-      h -= unobservedCells * p * Math.log2(p);
-    }
-  }
+  for (const c of counts.values()) h += entropyTerm(smoothedProb(c, n, K, alpha));
+  const unobservedCells = K - counts.size;
+  if (unobservedCells > 0) h += entropyTerm(smoothedProb(0, n, K, alpha), unobservedCells);
   return h;
 }
 
 // Surprisal of the joint cell identified by `key` against the joint
 // distribution's own (smoothed) counts, evaluated BEFORE that cell's count is
-// incremented for the new event — same Laplace-smoothing convention as
+// incremented for the new event — same smoothing convention as
 // marginalSurprisal/marginalSurprisalBinned, generalized to jointEntropyOfCounts's
 // notion of "cells in the smoothing universe" (a fixed total when every variable
 // is categorical, otherwise the set of joint cells observed so far, growing by
 // one when `key` itself is new).
-function jointSurprisalOfCounts(counts, n, key, totalCells) {
+function jointSurprisalOfCounts(counts, n, key, totalCells, alpha) {
   const raw = counts.get(key) || 0;
   const isNewCell = !counts.has(key);
-  const cellsInUniverse = totalCells === null ? counts.size + (isNewCell ? 1 : 0) : totalCells;
-  return -Math.log2((raw + 1) / (n + cellsInUniverse));
+  const K = totalCells === null ? counts.size + (isNewCell ? 1 : 0) : totalCells;
+  return surprisalOfProb(smoothedProb(raw, n, K, alpha));
 }
 
 // Rebuilds the joint entropy & joint surprisal histories from scratch by
 // replaying state.events — needed whenever the set of variables or any
 // variable's cardinality changes, since past joint-cell assignments are
-// invalidated by those changes.
+// invalidated by those changes. Each event is replayed with the smoothing α
+// that was in effect when it originally happened, so changing α never
+// rewrites the past.
 function rebuildJointHistories() {
   state.jointCounts = new Map();
   state.jointN = 0;
@@ -201,11 +221,12 @@ function rebuildJointHistories() {
   for (let i = 0; i < state.events.length; i++) {
     const ev = state.events[i];
     if (!hasAllCurrentVars(ev)) continue;
+    const alpha = state.alphaHistory[i];
     const key = jointCellKey(ev);
-    state.jointSurprisalHistory[i] = jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells);
+    state.jointSurprisalHistory[i] = jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells, alpha);
     state.jointCounts.set(key, (state.jointCounts.get(key) || 0) + 1);
     state.jointN++;
-    state.jointEntropyHistory[i] = jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells);
+    state.jointEntropyHistory[i] = jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells, alpha);
   }
 }
 
@@ -359,6 +380,8 @@ const state = {
   barOpacity: DEFAULT_BAR_OPACITY,
   speed: 10,
   surprisalHistory: [], // sum of each variable's own marginal surprisal, per event
+  smoothingAlpha: 1, // additive-smoothing pseudocount α applied to new events (0 = no smoothing)
+  alphaHistory: [], // the α each event was scored with, so replays never rewrite the past
   histoVarA: null,
   histoVarB: null,
   histoCounts2d: new Map(), // "row,col" -> count; only cells that actually occurred have an entry
@@ -392,6 +415,7 @@ function ownValues(v) {
 function resetData() {
   state.events = [];
   state.surprisalHistory = [];
+  state.alphaHistory = [];
   for (const v of state.variables) {
     v.entropyHistory = [];
     v.surprisalHistory = [];
@@ -858,6 +882,14 @@ function initCharts() {
       },
       plugins: {
         legend: { display: true, labels: { usePointStyle: true, boxWidth: 12, font: { size: 9 } } },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const y = ctx.raw && ctx.raw.inf ? '∞ (probability 0)' : Number(ctx.parsed.y.toPrecision(4));
+              return `${ctx.dataset.label}: event ${ctx.parsed.x}, ${y}`;
+            },
+          },
+        },
       },
     },
   });
@@ -1001,7 +1033,7 @@ function updateEntropyChart() {
     } else {
       const allH = entropyChart.data.datasets.flatMap(d => d.data.filter(x => x !== null));
       if (allH.length > 0) {
-        entropyChart.options.scales.y.min = Math.min(...allH) - 0.3;
+        entropyChart.options.scales.y.min = Math.max(0, Math.min(...allH) - 0.3);
         entropyChart.options.scales.y.max = Math.max(...allH) + 0.3;
       }
     }
@@ -1024,105 +1056,103 @@ function cumulativeAverage(points) {
   });
 }
 
+// Chart.js can't plot Infinity, so infinite surprisals (a value the model
+// gave probability 0, possible only with α = 0) are drawn in a band pinned
+// above the finite data, at y = layout.infY, with a "∞" tick there.
+// Returns null when there are no infinities to show.
+function infinityBandLayout(finiteYs, logScale) {
+  const finiteMax = finiteYs.length > 0 ? Math.max(...finiteYs) : 0;
+  if (logScale) {
+    const top = Math.max(finiteMax, 1) * 1.5;
+    return { finiteTop: top, infY: top * 2, axisMax: top * 3 };
+  }
+  const top = Math.max(finiteMax, 1) * 1.2;
+  return { finiteTop: top, infY: top * 1.12, axisMax: top * 1.22 };
+}
+
+function placeInfinities(points, infY) {
+  return points.map(p => (p.y === Infinity ? { x: p.x, y: infY, inf: true } : p));
+}
+
+const isInfPoint = (ctx) => !!(ctx.raw && ctx.raw.inf);
+
 function updateSurprisalChart() {
   const hiddenLabels = captureHiddenLabels(surprisalChart);
   const datasets = [];
-
-  state.variables.forEach((v, i) => {
-    const color = MOMENT_COLORS[i % MOMENT_COLORS.length];
-    const points = v.surprisalHistory
-      .map((s, idx) => ({ x: idx + 1, y: s }))
-      .filter(p => p.y !== null);
-    datasets.push({
-      label: `s(${v.label})`,
-      data: points,
-      backgroundColor: color,
-      borderColor: color,
-      pointStyle: 'circle',
-      pointRadius: 2.5,
-    });
-    datasets.push({
-      label: `avg s(${v.label})`,
-      data: cumulativeAverage(points),
-      type: 'line',
-      borderColor: color,
-      borderWidth: 1.5,
-      pointStyle: 'line',
-      pointRadius: 0,
-      tension: 0,
-    });
+  const toPoints = (history) => history
+    .map((s, idx) => ({ x: idx + 1, y: s }))
+    .filter(p => p.y !== null && p.y !== undefined);
+  const dotSeries = (label, points, color) => ({
+    label,
+    data: points,
+    backgroundColor: color,
+    borderColor: color,
+    pointStyle: (ctx) => (isInfPoint(ctx) ? 'triangle' : 'circle'),
+    pointRadius: (ctx) => (isInfPoint(ctx) ? 4.5 : 2.5),
   });
+  const avgSeries = (label, points, color) => ({
+    label,
+    data: cumulativeAverage(points),
+    type: 'line',
+    borderColor: color,
+    borderWidth: 1.5,
+    pointStyle: 'line',
+    pointRadius: 0,
+    tension: 0,
+  });
+  const addPair = (name, history, color) => {
+    const points = toPoints(history);
+    datasets.push(dotSeries(`s(${name})`, points, color));
+    datasets.push(avgSeries(`avg s(${name})`, points, color));
+  };
+
+  state.variables.forEach((v, i) => addPair(v.label, v.surprisalHistory, MOMENT_COLORS[i % MOMENT_COLORS.length]));
 
   if (state.variables.length > 1) {
     // Sum of each variable's own marginal surprisal — a naive estimate that
     // only equals the true joint surprisal below when the variables are
     // independent.
-    const sumMarginalsPoints = state.surprisalHistory.map((s, i) => ({ x: i + 1, y: s }));
-    datasets.push({
-      label: 's(sum marginals)',
-      data: sumMarginalsPoints,
-      backgroundColor: COLORS.jointAlt,
-      borderColor: COLORS.jointAlt,
-      pointStyle: 'circle',
-      pointRadius: 2.5,
-    });
-    datasets.push({
-      label: 'avg s(sum marginals)',
-      data: cumulativeAverage(sumMarginalsPoints),
-      type: 'line',
-      borderColor: COLORS.jointAlt,
-      borderWidth: 1.5,
-      pointStyle: 'line',
-      pointRadius: 0,
-      tension: 0,
-    });
+    addPair('sum marginals', state.surprisalHistory, COLORS.jointAlt);
+    addPair('joint', state.jointSurprisalHistory, COLORS.highlight);
+  }
 
-    const jointPoints = state.jointSurprisalHistory
-      .map((s, i) => ({ x: i + 1, y: s }))
-      .filter(p => p.y !== null);
-    datasets.push({
-      label: 's(joint)',
-      data: jointPoints,
-      backgroundColor: COLORS.highlight,
-      borderColor: COLORS.highlight,
-      pointStyle: 'circle',
-      pointRadius: 2.5,
-    });
-    datasets.push({
-      label: 'avg s(joint)',
-      data: cumulativeAverage(jointPoints),
-      type: 'line',
-      borderColor: COLORS.highlight,
-      borderWidth: 1.5,
-      pointStyle: 'line',
-      pointRadius: 0,
-      tension: 0,
-    });
+  const allY = datasets.flatMap(d => d.data.map(p => p.y));
+  const finiteY = allY.filter(y => Number.isFinite(y));
+  const band = allY.some(y => y === Infinity) ? infinityBandLayout(finiteY, state.surprisalLogScale) : null;
+  if (band) {
+    // A running average that has absorbed an ∞ stays ∞ from then on, so the
+    // avg line jumps up into the band and stays there.
+    for (const d of datasets) d.data = placeInfinities(d.data, band.infY);
   }
 
   surprisalChart.data.datasets = datasets;
 
-  surprisalChart.options.scales.y.type = state.surprisalLogScale ? 'logarithmic' : 'linear';
-  surprisalChart.options.scales.y.ticks.callback = state.surprisalLogScale
+  const yScale = surprisalChart.options.scales.y;
+  yScale.type = state.surprisalLogScale ? 'logarithmic' : 'linear';
+  const formatFinite = state.surprisalLogScale
     ? (value) => Number(value).toExponential(0)
+    : (value) => Number(value.toPrecision(6)).toString();
+  yScale.ticks.callback = (value) => (band && value === band.infY ? '∞' : formatFinite(value));
+  yScale.afterBuildTicks = band
+    ? (axis) => {
+      axis.ticks = axis.ticks.filter(t => t.value <= band.finiteTop);
+      // major: the log scale's auto-skip keeps major ticks preferentially.
+      axis.ticks.push({ value: band.infY, major: true });
+    }
     : undefined;
 
   const n = state.events.length;
-  const allY = datasets.flatMap(d => d.data.map(p => p.y)).filter(y => y !== null && y !== undefined);
-  if (allY.length > 0) {
-    surprisalChart.options.scales.x.min = 1;
-    surprisalChart.options.scales.x.max = Math.max(n, 10);
-  } else {
-    surprisalChart.options.scales.x.min = 1;
-    surprisalChart.options.scales.x.max = 10;
-  }
+  surprisalChart.options.scales.x.min = 1;
+  surprisalChart.options.scales.x.max = allY.length > 0 ? Math.max(n, 10) : 10;
 
   if (state.surprisalLogScale) {
-    delete surprisalChart.options.scales.y.min;
-    delete surprisalChart.options.scales.y.max;
+    delete yScale.min;
+    if (band) yScale.max = band.axisMax;
+    else delete yScale.max;
   } else {
-    surprisalChart.options.scales.y.min = 0;
-    surprisalChart.options.scales.y.max = allY.length > 0 ? Math.max(...allY, 1) * 1.2 : 8;
+    yScale.min = 0;
+    if (band) yScale.max = band.axisMax;
+    else yScale.max = finiteY.length > 0 ? Math.max(...finiteY, 1) * 1.2 : 8;
   }
 
   surprisalChart.update('none');
@@ -1189,17 +1219,20 @@ function updateAll() {
 // index for categorical vars. Must include a value for every current variable.
 function addEvent(valuesByVarId) {
   state.events.push(valuesByVarId);
+  const alpha = state.smoothingAlpha;
+  state.alphaHistory.push(alpha);
 
+  // Sum of marginal surprisals; null if any marginal has no distribution yet.
   let jointSurprisal = 0;
   for (const v of state.variables) {
     const val = valuesByVarId[v.id];
     if (v.kind === 'continuous') {
       const idx = getBin(v.binCfg, val);
-      const s = marginalSurprisalBinned(v.counts, idx);
-      jointSurprisal += s;
+      const s = marginalSurprisalBinned(v.counts, idx, alpha);
+      jointSurprisal = (s === null || jointSurprisal === null) ? null : jointSurprisal + s;
       v.surprisalHistory.push(s);
       v.counts.set(idx, (v.counts.get(idx) || 0) + 1);
-      v.entropyHistory.push(entropyOfCounts(Array.from(v.counts.values())));
+      v.entropyHistory.push(entropyOfCounts(Array.from(v.counts.values()), alpha));
 
       const n = ownValues(v).length;
       for (const key of Object.keys(v.momentsCache)) {
@@ -1213,11 +1246,11 @@ function addEvent(valuesByVarId) {
       }
     } else {
       const idx = val;
-      const s = marginalSurprisal(v.counts, idx);
-      jointSurprisal += s;
+      const s = marginalSurprisal(v.counts, idx, alpha);
+      jointSurprisal = (s === null || jointSurprisal === null) ? null : jointSurprisal + s;
       v.surprisalHistory.push(s);
       v.counts[idx] += 1;
-      v.entropyHistory.push(entropyOfCounts(v.counts));
+      v.entropyHistory.push(entropyOfCounts(v.counts, alpha));
     }
   }
 
@@ -1226,10 +1259,10 @@ function addEvent(valuesByVarId) {
   if (state.variables.length > 0 && hasAllCurrentVars(valuesByVarId)) {
     const key = jointCellKey(valuesByVarId);
     const totalCells = totalJointCells();
-    state.jointSurprisalHistory.push(jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells));
+    state.jointSurprisalHistory.push(jointSurprisalOfCounts(state.jointCounts, state.jointN, key, totalCells, alpha));
     state.jointCounts.set(key, (state.jointCounts.get(key) || 0) + 1);
     state.jointN++;
-    state.jointEntropyHistory.push(jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells));
+    state.jointEntropyHistory.push(jointEntropyOfCounts(state.jointCounts, state.jointN, totalCells, alpha));
   } else {
     state.jointSurprisalHistory.push(null);
     state.jointEntropyHistory.push(null);
@@ -1613,6 +1646,20 @@ function initControls() {
     state.entropyLogScale = e.target.checked;
     updateEntropyChart();
   });
+
+  // Smoothing α only affects events from now on — past surprisals and
+  // entropies stay as they were scored at the time.
+  const smoothingSelect = document.getElementById('smoothing-select');
+  const smoothingCustom = document.getElementById('smoothing-custom');
+  const applySmoothing = () => {
+    const custom = smoothingSelect.value === 'custom';
+    smoothingCustom.hidden = !custom;
+    const alpha = parseFloat(custom ? smoothingCustom.value : smoothingSelect.value);
+    if (Number.isFinite(alpha) && alpha >= 0) state.smoothingAlpha = alpha;
+  };
+  smoothingSelect.addEventListener('change', applySmoothing);
+  smoothingCustom.addEventListener('input', applySmoothing);
+  applySmoothing();
 
   document.getElementById('surprisal-log-scale').addEventListener('change', (e) => {
     state.surprisalLogScale = e.target.checked;
