@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>n-var ancestry</title>
+<meta name="claude:search" content="A visual family tree of the n-var entropy and surprisal simulator, tracing it commit by commit back through a two-variable web app, a one-variable web app, a porting prompt and an original matplotlib script. A dark timeline shows each commit as a dot on one spine, with bars for how many lines of today's code it still contributes, plus side branches that died off. Below are the era breakdown, the evidence for each link, and the full commit list with a copy button.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0f1e;--bg2:#16213e;--ink:#e8ecf5;--dim:#8f9bb8;--line:#2a3659;--acc:#e94560;
+--py:#8a94a8;--prompt:#e2d810;--web1:#4fb3bf;--var2:#7d8cff;--port:#f29bab;--nvar:#e94560}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(32px,4.6vw,52px)/1.05 "Red Hat Display",sans-serif;margin:0 0 14px;max-width:24ch}
+h2{font:700 clamp(24px,2.6vw,32px)/1.1 "Red Hat Display",sans-serif;margin:0 0 16px}
+p{max-width:70ch;margin:0 0 12px}
+.lede{color:var(--dim);font-size:17px}
+code,.mono{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:24px 0 8px}
+.fig b{display:block;font:800 clamp(28px,3vw,40px)/1 "Red Hat Display",sans-serif}
+.fig span{color:var(--dim);font-size:14px}
+.scroll{overflow-x:auto}
+#tl{display:block;min-width:760px;width:100%;height:440px}
+#tip{position:fixed;pointer-events:none;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:340px;font-size:14px;opacity:0;transition:opacity .1s;z-index:9}
+#tip b{font-family:"Red Hat Mono",monospace}
+.strata{display:flex;height:56px;border-radius:6px;overflow:hidden;margin:8px 0 10px}
+.strata div{height:100%}
+.keys{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--dim)}
+.keys i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.alt{background:var(--bg2)}
+.ev{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px}
+.ev h3{font:700 18px/1.2 "Red Hat Display",sans-serif;margin:0 0 6px}
+.ev p{color:var(--dim);font-size:15px}
+.era{margin-top:34px}
+.era h3{font:700 20px/1.2 "Red Hat Display",sans-serif;margin:0 0 4px;display:flex;gap:10px;align-items:center}
+.era h3 i{width:14px;height:14px;border-radius:50%;flex:none}
+.era>p{color:var(--dim);font-size:15px}
+.row{display:grid;grid-template-columns:72px 92px minmax(0,1fr) 120px;gap:12px;padding:7px 0;border-top:1px solid var(--line);align-items:baseline;font-size:15px}
+.row .h{font-family:"Red Hat Mono",monospace;color:var(--dim)}
+.row .d{color:var(--dim);font-size:14px}
+.row .sv{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dim)}
+.row .sv span{height:8px;border-radius:2px;display:block}
+@media(max-width:600px){.row{grid-template-columns:64px minmax(0,1fr);gap:2px 10px}.row .d{grid-column:2}.row .s{grid-column:1/-1}.row .sv{grid-column:1/-1}}
+button{font:500 16px "Red Hat Text",sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--acc);background:transparent;color:var(--ink);cursor:pointer}
+button:hover{background:var(--acc)}button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.foot{color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+<h1>n-var is the 2-var app, which is the 1-var web app, which is a port of a matplotlib script</h1>
+<p class="lede">One unbroken line of 78 commits, Feb 27 → Dec 1, 2026. Each dot is a commit on the spine; the bar above it is how many lines of today's <code>app.js</code> + <code>index.html</code> it still owns (git blame with copy detection). Hover or tap a dot for the commit.</p>
+<div class="scroll"><svg id="tl" role="img" aria-label="Timeline of n-var ancestry commits"></svg></div>
+<div class="figs" id="figs"></div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>Today's code, by the era that wrote it</h2>
+<p class="lede">The 2,392 lines of the live app, coloured by which part of the lineage laid each one down. The Python era contributes ideas but zero lines: the web version was a rewrite driven by a prompt, not a translation git can follow.</p>
+<div class="strata" id="strata"></div>
+<div class="keys" id="keys"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>How each link was established</h2>
+<div class="ev">
+<div><h3>matplotlib → web</h3><p><code>prompt-for-web-version.md</code> was written from the Claude session that built <code>entropy_sim.py</code>, revised four times, then used to generate <code>web/app.js</code> (77d3eb4) the same evening. Blame still finds 3 lines of the prompt inside today's <code>app.js</code>.</p></div>
+<div><h3>1-var → 2-var</h3><p>50a0963's message says "Forks the 1D simulator", and <code>git log --follow</code> on <code>2-var/app.js</code> walks straight through it into the 1-var history. 1-var commits made after that fork (bin-count slider, legend) were re-implemented in 2-var, not inherited, so they're left out.</p></div>
+<div><h3>2-var → n-var</h3><p>n-var was built untracked and checked in whole (fc17e96). It shares 496 lines with 2-var at ad5e2ad versus 324 with 1-var. It already had the Moments panel (ad5e2ad) but not the axis-padding fix (8568055) — so it forked between those two, around Oct 27.</p></div>
+<div><h3>The ported tributary</h3><p>Seven 2-var commits landed while n-var was offline (axis padding, bar opacity). 2e99e9a ported them in explicitly, and blame confirms 52 of their lines live on. They're on the list, drawn as a loop that rejoins the spine.</p></div>
+<div><h3>Not ancestors</h3><p><code>entropy_explorer.py</code> (Feb 26) was an earlier one-shot attempt from a similar prompt; it shares 8 of 363 lines with <code>entropy_sim.py</code>. <code>chained-surprisal-distributions</code> (née <code>foo.py</code>) is the "detailed prompt" twin that went its own way. Merges and README-only commits are excluded.</p></div>
+<div><h3>Why a line, not a DAG</h3><p>Every fork here ended in deletion or divergence; only one fork ever flowed back (the tributary). Sorting by author date gives a clean single chain you can replay with <code>git show</code>, and the one loop is annotated rather than modelled.</p></div>
+</div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>All 78 commits</h2>
+<p><button id="copy" type="button">Copy hashes</button> <span id="copied" class="foot"></span></p>
+<div id="list"></div>
+<p class="foot" style="margin-top:24px">Blame also credits 56 generic lines of <code>index.html</code> (closing braces, <code>display:flex</code>) to the old landing page 0f275dc, because n-var's page replaced it at the same path; they're omitted as coincidental matches.</p>
+</div></section>
+<div id="tip"></div>
+
+<script>
+{
+const D=[{"h": "f80a5ad", "date": "2026-02-27T17:49:05-10:00", "s": "Add interactive entropy simulator with 4-panel visualization", "seg": "py", "add": 363, "dele": 0, "surv": 0}, {"h": "67ee2d2", "date": "2026-03-01T13:30:17-10:00", "s": "Hide true entropy line behind reveal button, rename to entropy_of_source()", "seg": "py", "add": 18, "dele": 12, "surv": 0}, {"h": "cfc6650", "date": "2026-03-01T13:35:41-10:00", "s": "Fix surprisal to use 0\u00b7log2(0)=0 convention and compute before count update", "seg": "py", "add": 7, "dele": 7, "surv": 0}, {"h": "77b42f0", "date": "2026-03-02T16:30:37-10:00", "s": "Fix surprisal computed after count update, add Laplace smoothing to entropy", "seg": "py", "add": 4, "dele": 5, "surv": 0}, {"h": "1adc20c", "date": "2026-03-02T16:36:47-10:00", "s": "git mv entropy_sim.py start-with-simple-prompt/", "seg": "py", "add": 0, "dele": 0, "surv": 0}, {"h": "4d2cd21", "date": "2026-03-02T17:27:24-10:00", "s": "Fix Laplace smoothing to only apply pseudocount to empty bins", "seg": "py", "add": 3, "dele": 3, "surv": 0}, {"h": "c976d13", "date": "2026-03-04T14:19:41-10:00", "s": "Add infinite overflow bins and scroll-to-zoom on histogram", "seg": "py", "add": 100, "dele": 20, "surv": 0}, {"h": "c907003", "date": "2026-03-04T14:24:30-10:00", "s": "Remove TOTAL_BINS global, inline as N_FINITE_BINS + 2", "seg": "py", "add": 6, "dele": 6, "surv": 0}, {"h": "cf1f05c", "date": "2026-03-04T14:30:07-10:00", "s": "Add manual event entry: \"Add an event\" button reveals a text input field", "seg": "py", "add": 41, "dele": 13, "surv": 0}, {"h": "c255bda", "date": "2026-03-04T14:32:31-10:00", "s": "content", "seg": "py", "add": 1, "dele": 1, "surv": 0}, {"h": "66b80ef", "date": "2026-03-04T14:52:52-10:00", "s": "Rename \"Entropy est\" to \"Entropy of model\" and auto-expand x-axis for overflow bins", "seg": "py", "add": 9, "dele": 2, "surv": 0}, {"h": "2908dcb", "date": "2026-03-04T15:02:42-10:00", "s": "Allow manual events outside [0, 1] range and remove auto-expand x-axis", "seg": "py", "add": 0, "dele": 10, "surv": 0}, {"h": "3b6b366", "date": "2026-03-04T15:22:25-10:00", "s": "Fix Laplace smoothing so entropy changes when events hit empty bins", "seg": "py", "add": 8, "dele": 9, "surv": 0}, {"h": "a92afbd", "date": "2026-03-04T15:29:26-10:00", "s": "moar speed", "seg": "py", "add": 1, "dele": 1, "surv": 0}, {"h": "cea3fc4", "date": "2026-03-05T10:23:56-10:00", "s": "improve philisophical outlook by removing mention of \"true\" entropy. it should always be \"source\" entropy or \"known source\" entropy.", "seg": "py", "add": 3, "dele": 3, "surv": 0}, {"h": "6aa5df3", "date": "2026-03-04T21:10:49-10:00", "s": "prompt for porting to web from claude --resume 2bc19beb-4db3-4b83-a983-739e83cbf3d5", "seg": "prompt", "add": 151, "dele": 0, "surv": 0}, {"h": "a8bc179", "date": "2026-03-04T21:27:07-10:00", "s": "Revise web prompt: open-interval edge bins, bin_edges as fundamental structure, model vs source entropy terminology", "seg": "prompt", "add": 26, "dele": 20, "surv": 0}, {"h": "1686611", "date": "2026-03-04T21:39:15-10:00", "s": "simplify prompt and improve philisophical outlook", "seg": "prompt", "add": 9, "dele": 11, "surv": 0}, {"h": "57cad67", "date": "2026-03-04T22:02:28-10:00", "s": "Add Three.js styling and controls reference section to web prompt", "seg": "prompt", "add": 111, "dele": 0, "surv": 3}, {"h": "aba86c3", "date": "2026-03-05T18:48:53-10:00", "s": "improve web plan", "seg": "prompt", "add": 2, "dele": 10, "surv": 0}, {"h": "77d3eb4", "date": "2026-03-05T22:11:25-10:00", "s": "Add web version of entropy simulator", "seg": "web1", "add": 936, "dele": 0, "surv": 359}, {"h": "3b3fece", "date": "2026-03-07T10:15:10-10:00", "s": "Fix Three.js imports using import map for bare module specifiers", "seg": "web1", "add": 10, "dele": 2, "surv": 10}, {"h": "2ffffd8", "date": "2026-03-17T10:31:00-10:00", "s": "reorg dirs: web/ was port of new-distribution-with-each-event so put it there", "seg": "web1", "add": 0, "dele": 0, "surv": 0}, {"h": "054f71d", "date": "2026-05-20T20:34:03-10:00", "s": "Reset button no longer stops the stream", "seg": "web1", "add": 0, "dele": 3, "surv": 0}, {"h": "c5c342b", "date": "2026-05-20T21:27:32-10:00", "s": "Switching Mystery Source no longer resets data or pauses", "seg": "web1", "add": 5, "dele": 1, "surv": 0}, {"h": "50a0963", "date": "2026-09-23T15:45:07-10:00", "s": "Add 2D entropy sim: continuous var x categorical var (Claude Sonnet 5)", "seg": "var2", "add": 1169, "dele": 0, "surv": 138}, {"h": "77e2fb3", "date": "2026-09-23T16:03:17-10:00", "s": "2D app: bin-count slider, scaffolding toggle, camera mode toggle (Claude Sonnet 5)", "seg": "var2", "add": 141, "dele": 32, "surv": 36}, {"h": "8499b0d", "date": "2026-09-23T16:13:24-10:00", "s": "2D app: axis labels, drop category legend text, relocate 3D toolbar (Claude Sonnet 5)", "seg": "var2", "add": 73, "dele": 84, "surv": 31}, {"h": "12330a9", "date": "2026-09-23T16:15:22-10:00", "s": "2D app: add legend to Surprisal Stream plot (Claude Sonnet 5)", "seg": "var2", "add": 1, "dele": 1, "surv": 0}, {"h": "dd18796", "date": "2026-09-23T16:21:48-10:00", "s": "2D app: use line-style legend markers instead of boxes (Claude Sonnet 5)", "seg": "var2", "add": 12, "dele": 2, "surv": 0}, {"h": "762bd0c", "date": "2026-09-23T16:30:26-10:00", "s": "2D app: relabel marginal entropy legend, fix Surprisal legend marker (Claude Sonnet 5)", "seg": "var2", "add": 6, "dele": 3, "surv": 3}, {"h": "cbf0001", "date": "2026-09-23T16:48:06-10:00", "s": "Archive matplotlib entropy sim, promote web app in its place (Claude Sonnet 5)", "seg": "var2", "add": 47, "dele": 50, "surv": 0}, {"h": "3c590f2", "date": "2026-09-23T16:56:02-10:00", "s": "Split web app into 1-var/ and 2-var/ (Claude Sonnet 5)", "seg": "var2", "add": 4, "dele": 5, "surv": 0}, {"h": "25b8155", "date": "2026-09-23T17:09:45-10:00", "s": "2D app: use \u2119 for histogram Y-axis label, reorder sidebar sliders", "seg": "var2", "add": 16, "dele": 15, "surv": 0}, {"h": "5403845", "date": "2026-09-23T17:14:42-10:00", "s": "2-var app: fix rightmost histogram bar rendering past x=1 domain line (Claude Sonnet 5)", "seg": "var2", "add": 0, "dele": 2, "surv": 0}, {"h": "0af8f39", "date": "2026-09-23T17:40:27-10:00", "s": "2-var: replace mystery source/alphabet radios with glyph-hidden distribution picker", "seg": "var2", "add": 96, "dele": 65, "surv": 68}, {"h": "10d4a97", "date": "2026-10-04T19:18:12-10:00", "s": "Replace perspective/orthographic text toggle with two icon buttons", "seg": "var2", "add": 40, "dele": 11, "surv": 28}, {"h": "20a091d", "date": "2026-10-10T12:57:47-10:00", "s": "Rename new-distribution-with-each-event to online-updating-models; retitle explorer", "seg": "var2", "add": 5, "dele": 9, "surv": 0}, {"h": "46fea20", "date": "2026-10-10T14:01:03-10:00", "s": "Rename online-updating-models to online-updated-surprisal-distribution", "seg": "var2", "add": 0, "dele": 0, "surv": 0}, {"h": "ad5e2ad", "date": "2026-10-27T09:37:00-10:00", "s": "Add Moments panel (raw/central/standardized, order slider, log scale)", "seg": "var2", "add": 653, "dele": 70, "surv": 205}, {"h": "8568055", "date": "2026-10-28T11:15:31-10:00", "s": "Pad moments axis bounds before nice-rounding so headroom is consistent", "seg": "port", "add": 18, "dele": 0, "surv": 9}, {"h": "cabc285", "date": "2026-10-29T10:56:02-10:00", "s": "Make histogram bars and source-distribution curves translucent when shown", "seg": "port", "add": 21, "dele": 1, "surv": 6}, {"h": "18eaa76", "date": "2026-10-29T11:09:07-10:00", "s": "Make histogram bars more transparent (0.55 -> 0.25 opacity)", "seg": "port", "add": 1, "dele": 1, "surv": 0}, {"h": "c8bb6e6", "date": "2026-10-29T11:15:48-10:00", "s": "Add bar-transparency slider to histogram panel; make source curves fully opaque", "seg": "port", "add": 43, "dele": 6, "surv": 20}, {"h": "58cafe7", "date": "2026-10-29T11:21:29-10:00", "s": "Set source-distribution curves to 80% opacity", "seg": "port", "add": 1, "dele": 0, "surv": 0}, {"h": "84fe6b3", "date": "2026-10-29T11:24:40-10:00", "s": "Replace droplet icon with Solid/See-through text labels on opacity slider", "seg": "port", "add": 7, "dele": 8, "surv": 6}, {"h": "4139d94", "date": "2026-10-29T18:15:18-10:00", "s": "Slider now controls bar fill AND edge opacity, always (not just when sources shown)", "seg": "port", "add": 11, "dele": 5, "surv": 11}, {"h": "fc17e96", "date": "2026-10-29T18:58:07-10:00", "s": "Check in n-var app (previously untracked)", "seg": "nvar", "add": 1902, "dele": 0, "surv": 670}, {"h": "2e99e9a", "date": "2026-10-29T19:32:27-10:00", "s": "Port axis-padding fix and bar-transparency slider into n-var", "seg": "nvar", "add": 76, "dele": 4, "surv": 8}, {"h": "4037ef3", "date": "2026-10-29T20:39:43-10:00", "s": "n-var: auto-select second histogram variable when exactly 2 variables exist", "seg": "nvar", "add": 3, "dele": 0, "surv": 0}, {"h": "2b4693e", "date": "2026-10-29T20:45:28-10:00", "s": "n-var: allow setting both histogram variables to the same variable", "seg": "nvar", "add": 0, "dele": 2, "surv": 0}, {"h": "27b2203", "date": "2026-10-29T20:52:38-10:00", "s": "n-var: stop forcing histogram var B, default bin count to 7", "seg": "nvar", "add": 5, "dele": 5, "surv": 2}, {"h": "6b95be7", "date": "2026-10-29T21:00:54-10:00", "s": "n-var: add \"(none)\" option to histogram var A, same as var B", "seg": "nvar", "add": 19, "dele": 28, "surv": 12}, {"h": "65892ad", "date": "2026-10-29T22:08:27-10:00", "s": "Promote n-var to app root, remove 1-var and 2-var", "seg": "nvar", "add": 566, "dele": 3665, "surv": 77}, {"h": "1dffb79", "date": "2026-10-29T22:21:06-10:00", "s": "Fix histogram toolbar overlap in Live Histogram panel", "seg": "nvar", "add": 67, "dele": 40, "surv": 1}, {"h": "a6bd6ca", "date": "2026-10-29T22:50:27-10:00", "s": "Move event count and variable picker out of the 3D canvas overlay", "seg": "nvar", "add": 42, "dele": 70, "surv": 11}, {"h": "ee2d722", "date": "2026-10-29T23:05:53-10:00", "s": "Remove 3D-controls help text; scaffolding always on; grab cursor", "seg": "nvar", "add": 23, "dele": 57, "surv": 5}, {"h": "0d5e30a", "date": "2026-10-29T23:15:28-10:00", "s": "n-var: add remove (\u00d7) button to each variable card", "seg": "nvar", "add": 53, "dele": 2, "surv": 49}, {"h": "b862676", "date": "2026-10-29T23:28:47-10:00", "s": "n-var: auto-select first variable for histogram slot A", "seg": "nvar", "add": 3, "dele": 1, "surv": 3}, {"h": "9a80046", "date": "2026-11-02T14:33:10-10:00", "s": "n-var: fix histogram slot A=None/B=set showing all-zero bins", "seg": "nvar", "add": 16, "dele": 0, "surv": 2}, {"h": "b370006", "date": "2026-11-02T14:43:07-10:00", "s": "n-var: stop silently swapping histogram dropdown selections", "seg": "nvar", "add": 13, "dele": 22, "surv": 4}, {"h": "042fc15", "date": "2026-11-02T14:53:42-10:00", "s": "n-var: flat 2D histogram when only one variable is active", "seg": "nvar", "add": 38, "dele": 4, "surv": 6}, {"h": "101234d", "date": "2026-11-02T15:32:33-10:00", "s": "Add variable selector to Surprisal Stream pane", "seg": "nvar", "add": 78, "dele": 11, "surv": 31}, {"h": "d40ccb9", "date": "2026-11-04T11:50:39-10:00", "s": "Add hover tooltip for histogram bar probability; fix bar placement, axis-slot assignment, camera, and default opacity", "seg": "nvar", "add": 58, "dele": 55, "surv": 48}, {"h": "87c7fe1", "date": "2026-11-04T12:48:36-10:00", "s": "n-var: make events/second slider exponential", "seg": "nvar", "add": 8, "dele": 2, "surv": 8}, {"h": "30105f7", "date": "2026-11-04T12:59:30-10:00", "s": "n-var: add H(total) joint entropy line to Entropy Over Time pane", "seg": "nvar", "add": 85, "dele": 1, "surv": 68}, {"h": "6ed05a8", "date": "2026-11-04T13:09:16-10:00", "s": "n-var: preserve legend hidden state across chart data rebuilds", "seg": "nvar", "add": 9, "dele": 3, "surv": 0}, {"h": "ddd87c0", "date": "2026-11-04T13:14:01-10:00", "s": "n-var: fix legend hidden-state fix to use dataset meta, not dataset.hidden", "seg": "nvar", "add": 31, "dele": 9, "surv": 31}, {"h": "b858d39", "date": "2026-11-04T13:30:21-10:00", "s": "n-var: move event-gen controls to top row, fix layout overflow", "seg": "nvar", "add": 82, "dele": 24, "surv": 51}, {"h": "a606e48", "date": "2026-11-28T13:09:13-08:00", "s": "n-var: unbounded width-based bins; drop yellow source-PDF overlay", "seg": "nvar", "add": 144, "dele": 124, "surv": 100}, {"h": "9866340", "date": "2026-11-30T20:38:41-08:00", "s": "n-var: pin probability axis at a fixed corner, not the data extent", "seg": "nvar", "add": 6, "dele": 2, "surv": 6}, {"h": "2eb0a79", "date": "2026-11-30T20:44:43-08:00", "s": "n-var: don't clear Add Event fields after adding", "seg": "nvar", "add": 0, "dele": 1, "surv": 0}, {"h": "84a0a84", "date": "2026-11-30T20:48:41-08:00", "s": "n-var: only build bars for bins that actually received events", "seg": "nvar", "add": 22, "dele": 16, "surv": 22}, {"h": "78b7625", "date": "2026-11-30T21:01:17-08:00", "s": "n-var: make the 2D joint histogram grid sparse too", "seg": "nvar", "add": 67, "dele": 74, "surv": 33}, {"h": "2a93f83", "date": "2026-11-30T21:21:02-08:00", "s": "n-var: color surprisal-pane marginals to match entropy pane", "seg": "nvar", "add": 40, "dele": 35, "surv": 8}, {"h": "040f13c", "date": "2026-12-01T09:45:01-10:00", "s": "n-var: surprisal pane shows per-var and total dots+running avg", "seg": "nvar", "add": 43, "dele": 59, "surv": 28}, {"h": "602b00f", "date": "2026-12-01T09:50:25-10:00", "s": "n-var: fix surprisal legend clicks being overridden by next redraw", "seg": "nvar", "add": 2, "dele": 0, "surv": 2}, {"h": "80508fe", "date": "2026-12-01T20:53:56Z", "s": "n-var: add true joint surprisal and sum-of-marginal entropy lines", "seg": "nvar", "add": 149, "dele": 30, "surv": 117}]
+;
+const E={py:["Python / matplotlib","entropy_sim.py, the original single-window simulator with live histogram, entropy plot and surprisal stream."],
+prompt:["Porting prompt","The spec that turned the Python app into a web page."],
+web1:["Web, 1 variable","Three.js + Chart.js port: one continuous mystery source."],
+var2:["Web, 2 variables","Fork of the 1-var page adding a categorical variable, joint entropy and a 3D grid histogram."],
+port:["2-var tributary","2-var changes made while n-var was untracked, ported in by 2e99e9a."],
+nvar:["n-var","Any number of variables; promoted to the app root at 65892ad, replacing 1-var and 2-var."]};
+const ord=["py","prompt","web1","var2","port","nvar"];
+const col=k=>`var(--${k})`;
+D.forEach(d=>d.t=new Date(d.date));
+D.sort((a,b)=>a.t-b.t);
+const fmt=t=>t.toLocaleDateString("en-US",{month:"short",day:"numeric"});
+const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const tot=D.reduce((s,d)=>s+d.surv,0)+56;
+const bySeg=k=>D.filter(d=>d.seg==k);
+const sum=(a,f)=>a.reduce((s,d)=>s+f(d),0);
+
+document.getElementById("figs").innerHTML=[
+[D.length,"commits on the spine"],["4 hops","py → prompt → 1-var → 2-var → n-var"],
+[Math.round(100*sum(D.filter(d=>d.seg!="nvar"),d=>d.surv)/tot)+"%","of today's code predates n-var"],
+["2 days","n-var lived untracked, Oct 27–29"]].map(([b,s])=>`<div class="fig"><b>${b}</b><span>${s}</span></div>`).join("");
+
+const st=ord.map(k=>[k,sum(bySeg(k),d=>d.surv)]).concat([["other",56]]);
+document.getElementById("strata").innerHTML=st.filter(x=>x[1]).map(([k,v])=>`<div title="${E[k]?E[k][0]:"Generic boilerplate"}: ${v} lines" style="flex:${v};background:${k=="other"?"#3a4568":col(k)}"></div>`).join("");
+document.getElementById("keys").innerHTML=st.map(([k,v])=>`<span><i style="background:${k=="other"?"#3a4568":col(k)}"></i>${E[k]?E[k][0]:"coincidental"}: ${v} lines</span>`).join("");
+
+const maxS=Math.max(...D.map(d=>d.surv));
+document.getElementById("list").innerHTML=ord.map(k=>`<div class="era"><h3><i style="background:${col(k)}"></i>${E[k][0]}</h3><p>${E[k][1]}</p>${bySeg(k).map(d=>`<div class="row"><span class="h">${d.h}</span><span class="d">${fmt(d.t)}</span><span class="s">${esc(d.s)}</span><span class="sv"><span style="width:${Math.max(d.surv?2:0,70*d.surv/maxS)}px;background:${col(k)}"></span>${d.surv||""}</span></div>`).join("")}</div>`).join("");
+
+const svg=document.getElementById("tl"),tip=document.getElementById("tip"),NS="http://www.w3.org/2000/svg";
+function draw(){
+ const W=svg.clientWidth,H=440,L=24,R=24,Y=250,top=40,n=D.length;
+ const x=i=>L+(W-L-R)*(i+.5)/n, sh=v=>(Y-top-20)*Math.sqrt(v/maxS);
+ let s="";
+ // era bands
+ ord.forEach((k,ei)=>{const ix=D.map((d,i)=>d.seg==k?i:-1).filter(i=>i>=0);if(!ix.length||k=="port")return;
+  const a=x(ix[0])-(W-L-R)/n/2,b=x(ix[ix.length-1])+(W-L-R)/n/2;
+  s+=`<rect x="${a}" y="${Y+18}" width="${b-a}" height="4" fill="${col(k)}"/><text x="${k=="nvar"?b:a}" text-anchor="${k=="nvar"?"end":"start"}" y="${Y+40+(ei%2)*16}" fill="${col(k)}" font-size="13" font-weight="700">${E[k][0]}</text>`;});
+ // tributary loop
+ const pi=D.map((d,i)=>d.seg=="port"?i:-1).filter(i=>i>=0),fk=D.findIndex(d=>d.h=="ad5e2ad"),jn=D.findIndex(d=>d.h=="2e99e9a");
+ s+=`<path d="M${x(fk)},${Y} C${x(fk)},${Y+70} ${x(pi[0])},${Y+70} ${x(pi[0])},${Y+70} L${x(pi[pi.length-1])},${Y+70} C${x(jn)},${Y+70} ${x(jn)},${Y+70} ${x(jn)},${Y}" fill="none" stroke="var(--port)" stroke-width="2" stroke-dasharray="4 4"/>`;
+ s+=`<text x="${(x(pi[0])+x(jn))/2}" y="${Y+92}" fill="var(--port)" font-size="13" text-anchor="middle">2-var tributary, ported in</text>`;
+ // dead branches
+ const br=(i,lab,dy)=>{s+=`<path d="M${x(i)},${Y} q 20 ${dy} 80 ${dy} h 40" fill="none" stroke="#3a4568" stroke-width="2"/><circle cx="${x(i)+120}" cy="${Y+dy}" r="3" fill="#3a4568"/><text x="${x(i)+128}" y="${Y+dy+4}" fill="var(--dim)" font-size="13">${lab}</text>`;};
+ const w2=D.findIndex(d=>d.h=="50a0963");
+ br(w2-1,"1-var continues alone, deleted Oct 29",120);
+ s+=`<text x="${L}" y="${Y+150}" fill="var(--dim)" font-size="13">Not on the line: entropy_explorer.py (Feb 26, earlier one-shot) · chained-surprisal-distributions (sibling)</text>`;
+ // gap markers
+ let g=0;D.forEach((d,i)=>{if(i&&d.t-D[i-1].t>60*864e5){const gx=(x(i)+x(i-1))/2;s+=`<text x="${gx}" y="${Y-10-(g++%2)*16}" fill="var(--dim)" font-size="12" text-anchor="middle">${Math.round((d.t-D[i-1].t)/864e5/30)} mo</text>`;}});
+ // spine
+ s+=`<line x1="${x(0)}" x2="${x(n-1)}" y1="${Y}" y2="${Y}" stroke="var(--line)" stroke-width="3"/>`;
+ const un=D.findIndex(d=>d.h=="fc17e96");
+ s+=`<line x1="${x(fk)}" x2="${x(un)}" y1="${Y}" y2="${Y}" stroke="var(--bg)" stroke-width="3"/><line x1="${x(fk)}" x2="${x(un)}" y1="${Y}" y2="${Y}" stroke="var(--nvar)" stroke-width="2" stroke-dasharray="2 4"/>`;
+ // survival bars + dots
+ const bw=Math.max(2,(W-L-R)/n*.55);
+ D.forEach((d,i)=>{const h=sh(d.surv),c=col(d.seg);
+  if(d.surv)s+=`<rect x="${x(i)-bw/2}" y="${Y-6-h}" width="${bw}" height="${h}" fill="${c}" opacity=".85"/>`;
+  const r=2.5+Math.sqrt(d.add+d.dele)/8;
+  s+=`<circle data-i="${i}" cx="${x(i)}" cy="${Y}" r="${Math.min(r,11)}" fill="${c}" stroke="var(--bg)" stroke-width="1.5" tabindex="0"/>`;});
+ // callouts
+ const co=(h,lab)=>{const i=D.findIndex(d=>d.h==h);const yy=Y-12-sh(D[i].surv)-10;s+=`<text x="${x(i)}" y="${Math.max(16,yy)}" fill="var(--ink)" font-size="12" text-anchor="${i>n*.8?"end":"middle"}">${lab}</text>`;};
+ co("f80a5ad","origin");co("77d3eb4","web port");co("50a0963","2D fork");co("fc17e96","n-var appears");
+ svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.innerHTML=s;
+}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+const show=(e,i)=>{const d=D[i];tip.innerHTML=`<b>${d.h}</b> · ${fmt(d.t)}<br>${esc(d.s)}<br><span style="color:var(--dim)">+${d.add} −${d.dele} · ${d.surv} lines live today · ${E[d.seg][0]}</span>`;
+ const r=e.target.getBoundingClientRect();tip.style.left=Math.min(innerWidth-350,Math.max(8,r.left-100))+"px";tip.style.top=(r.top>200?r.top-110:r.bottom+10)+"px";tip.style.opacity=1;};
+svg.addEventListener("pointerover",e=>{const i=e.target.dataset?.i;if(i!=null)show(e,+i);});
+svg.addEventListener("focusin",e=>{const i=e.target.dataset?.i;if(i!=null)show(e,+i);});
+svg.addEventListener("pointerout",()=>tip.style.opacity=0);svg.addEventListener("focusout",()=>tip.style.opacity=0);
+document.getElementById("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(["f80a5ade7c3269b0dcc97a62bbb38cdef4839288", "67ee2d2f01184df0641aa03fdc15f96f315041a7", "cfc6650563ced7dd2b6a8373952737277a16ce9d", "77b42f024c61c6f97363d6a1244d69b990eab750", "1adc20ca5dce4409636ca6a11d5bc8e85ed490d1", "4d2cd21d85e22fd4ec6a75eba5f50492166298e1", "c976d1387660c38eacd302ad9320a882ae76c877", "c907003c30719f7fa7ec45bab596107e45903a4b", "cf1f05ca235ad69086981aadaa9949c184e12da9", "c255bdaf0e7a75fb7e166785749c1c923ba77a57", "66b80ef5956ac4317b6159f65f62163f689eef36", "2908dcb8dd5d0dcb78a73f4221d4428afa0570f7", "3b6b366c15ab4a7471503bed4270322e9e9c75fb", "a92afbd91ed383634182323800c0b0a20ab621f6", "6aa5df3384db6b17fc3883dd2a7cf891d267d86f", "a8bc179f186419e34776df619277b2b7c1c7df10", "16866116181b87cf166044597d451f09381a1840", "57cad672a44e905e9463f11b11f571e755975a2d", "cea3fc40c17cb6fbe431e333e8db07b1b5493205", "aba86c3ab0b2b7e716c85e387011ab681aa17d40", "77d3eb43eb5cfc6a6b9b70471cbeb224533225e6", "3b3fece3d7278328ea4b4ced9c56865dec64418f", "2ffffd8e9a00134e8f7f57df15b101d88265d879", "054f71d0a735a2ad71b57500c3ca6c3da9170a57", "c5c342b34c968cbf9972615d784b4d89c6e040b0", "50a096387a072f7d043b4d7d2c3070e474c5feed", "77e2fb3a0ae743781798177551722df1a4897e0e", "8499b0d6b369b6fcaa8555f23c97ce4fd3a697b5", "12330a9fea381c79315cdb427f8cec28e8ed02f0", "dd187964bd394a63693860987559ff763e621688", "762bd0cb16fe671bb1cc5a033096de6ff94bb1a9", "cbf00011e8df72265053a4019f85595ba85cd388", "3c590f20b672e2af1941cbfd29218b9a579d2bb8", "25b8155432199a4ab4d68e623d5a83fa2005b1c6", "5403845fe4dcd036ffe9037b63fe26f70b5f134a", "0af8f3981c594e55fb8e993aaa56df0d86b87b7b", "10d4a9748f3adba31c7b529b33bb38fc8514ae5f", "20a091d930a5383266e2d84af3799682fb596d82", "46fea20e75bcb31e2ff4afad3a8dbee8a7124661", "ad5e2ad84e1d288a9933cf9ef8e48b98b824f21c", "85680556df60daf41eb11f59177b3e12cbdd9988", "cabc285e5c297912ed9de3c74652294c79ee8f2d", "18eaa761f443ca755556f6d031a6175ceb9ef26f", "c8bb6e6d54859455f71a8893dff40cedc9ee12d2", "58cafe71120c962bd0c04b1bc9b963ced098cb5d", "84fe6b35fdd14c79f0a9a94558dd5e1e248ed620", "4139d94e95aec0faea9d81bf5198922c8e9756f6", "fc17e9648e21c1a8875958d5c0ac580c5e866f07", "2e99e9a9fea4cbfcb854c5cb93ea59a04be80cc4", "4037ef3663e2b9c9ac56db795bae898f36e31e1d", "2b4693e4348b3200d0b8be28c22549d84f4ef0ae", "27b22035f2730666c672fc7d0d99a30af452ca28", "6b95be7c28469d83aafe1724f1176c342982b772", "65892ad8915585d9357f1111eb6a8ad6e7f91b97", "1dffb79cbaf159b2ac1334fd7d72d671a107bc65", "a6bd6caf930f3877ad290aead19c3fa91011c6e4", "ee2d7228dd2c3b800a28d2a8b8898b34832eba3f", "0d5e30a62eb7ef804a02c6a091528f45cb6aca83", "b862676beafc1ffcea11d729fd5b6f81997f1469", "9a80046e039c21535808a132d58a0e32b91b1662", "b370006f8b3d63c45473a5e8400eb0a07fe99daf", "042fc15310f4654a51a87b2d12c47a9401b2ee12", "101234dd33d6069b265439f2cbfd8848f1390902", "d40ccb93a9c34394c7835293e1f447983dc3a28d", "87c7fe13008a017e38c29c2560f64df7cfea4197", "30105f7cf950d2c984517b6a02b04665ce7515f5", "6ed05a816d43641014b97f08ee94f8455a3d10a1", "ddd87c082c6b29d8823c92d6b633da2e80bea017", "b858d39bc9ca44e25e7a68688fcd80c87106beb0", "a606e48ba431a50e9f573d19634be2f440261e94", "9866340bdc2b47fbab390875b3489abd02e79275", "2eb0a7951a93d7f96455e3a94e70c314d56c0e6f", "84a0a84138e8609c0c1393070b10f0a2d5abbbc2", "78b7625758da46db36c9cdf712d2c19004f87d7c", "2a93f83cc31d3d3d37de076b09a345f5f1ac4220", "040f13c18b4d769b26a98bbbbbdb4fae4f8fc760", "602b00f5fefe9c47961f4beaa90363165c0f49c9", "80508fedb89be3e889b49eab99667434dffde641"].join("\n")+"\n");document.getElementById("copied").textContent="Copied 78 full hashes, oldest first.";}catch{document.getElementById("copied").textContent="Copy was blocked here; the list is in n-var-ancestry.txt.";}});
+}
+</script>
+</body>
+</html>
