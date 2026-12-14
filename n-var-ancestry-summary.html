@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>n-var ancestry summary</title>
+<meta name="claude:search" content="A one-screen summary of where the n-var entropy and surprisal simulator came from: five steps from a matplotlib script, through a porting prompt and one- and two-variable web apps, to n-var. Dark page with a chain of five coloured step cards, a bar showing how much of today's code each step wrote, and three short notes, linking to the detailed commit-by-commit version.">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0f1e;--bg2:#16213e;--ink:#e8ecf5;--dim:#8f9bb8;--line:#2a3659;--acc:#e94560}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(32px,4.6vw,52px)/1.05 "Red Hat Display",sans-serif;margin:0 0 12px;max-width:22ch}
+.lede{color:var(--dim);font-size:17px;max-width:70ch;margin:0 0 28px}
+code{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:14px}
+.chain{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;counter-reset:s}
+.step{background:var(--bg2);border-radius:10px;padding:18px 16px 16px;border-top:5px solid var(--c);position:relative}
+.step:not(:last-child)::after{content:"→";position:absolute;right:-13px;top:14px;color:var(--dim);font-size:18px}
+.step h2{font:700 19px/1.15 "Red Hat Display",sans-serif;margin:0 0 4px;color:var(--c)}
+.step .when{color:var(--dim);font-size:14px;margin:0 0 10px}
+.step p{margin:0 0 14px;font-size:15px}
+.step b{display:block;font:800 34px/1 "Red Hat Display",sans-serif}
+.step small{color:var(--dim);font-size:13px}
+@media(max-width:900px){.chain{grid-template-columns:minmax(0,1fr)}.step:not(:last-child)::after{content:"↓";right:auto;left:20px;top:auto;bottom:-22px}}
+.strata{display:flex;height:22px;border-radius:5px;overflow:hidden;margin:30px 0 6px}
+.strata div{height:100%}
+.cap{color:var(--dim);font-size:14px;margin:0}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px}
+.notes h3{font:700 18px/1.2 "Red Hat Display",sans-serif;margin:0 0 6px}
+.notes p{color:var(--dim);font-size:15px;margin:0}
+.alt{background:var(--bg2)}
+a{color:var(--ink);text-decoration-color:var(--acc);text-underline-offset:3px}
+.more{font-size:17px;margin:28px 0 0}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+<h1>n-var came from 2-var, which came from a matplotlib script</h1>
+<p class="lede">Five steps, 78 commits, Feb 27 → Dec 1, 2026. Each step forked or rewrote the one before it; the big figure on each card is how much of today's app code that step wrote.</p>
+<div class="chain">
+<div class="step" style="--c:#8a94a8"><h2>Python</h2><p class="when">Feb 27 – Mar 5 · 15 commits</p><p><code>entropy_sim.py</code>: live histogram, entropy plot, surprisal stream. The origin.</p><b>0%</b><small>ideas, not lines</small></div>
+<div class="step" style="--c:#e2d810"><h2>Porting prompt</h2><p class="when">Mar 4 – 5 · 5 commits</p><p>A spec written from the Python session, used to rewrite the app for the web.</p><b>&lt;1%</b><small>3 lines</small></div>
+<div class="step" style="--c:#4fb3bf"><h2>1-var web</h2><p class="when">Mar 5 – May 20 · 5 commits</p><p>Three.js + Chart.js page, one continuous source. Starts at 77d3eb4.</p><b>15%</b><small>369 lines</small></div>
+<div class="step" style="--c:#7d8cff"><h2>2-var</h2><p class="when">Sep 23 – Oct 29 · 15 + 7 commits</p><p>Forks 1-var (50a0963): adds a categorical variable, joint entropy, 3D grid.</p><b>23%</b><small>561 lines</small></div>
+<div class="step" style="--c:#e94560"><h2>n-var</h2><p class="when">Oct 27 – Dec 1 · 31 commits</p><p>Any number of variables. Checked in at fc17e96; became the app root Oct 29.</p><b>59%</b><small>1,403 lines</small></div>
+</div>
+<div class="strata" aria-hidden="true"><div style="flex:3;background:#e2d810"></div><div style="flex:369;background:#4fb3bf"></div><div style="flex:561;background:#7d8cff"></div><div style="flex:1403;background:#e94560"></div><div style="flex:56;background:#3a4568"></div></div>
+<p class="cap">Today's 2,392 lines of <code>app.js</code> + <code>index.html</code>, by step (git blame with copy detection; the grey sliver is generic boilerplate).</p>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<div class="notes">
+<div><h3>From 2-var, not 1-var</h3><p>n-var's first version shares 496 lines with 2-var and 324 with 1-var. It has 2-var's Moments panel (Oct 27) but not the next day's axis fix, so it split off around Oct 27.</p></div>
+<div><h3>Two days outside git</h3><p>n-var was built untracked. Seven 2-var commits landed meanwhile; 2e99e9a ported them in, so they're on the list.</p></div>
+<div><h3>Not ancestors</h3><p><code>entropy_explorer.py</code> (an earlier one-shot, 8 shared lines) and <code>chained-surprisal-distributions</code> (a sibling project).</p></div>
+</div>
+<p class="more">Commit by commit: <a href="https://claude.ai/artifact/EgESh1d3HzuqC3oMVfwG3m">the detailed timeline</a>, or <code>n-var-ancestry.html</code> and <code>n-var-ancestry.txt</code> in the repo.</p>
+</div></section>
+</body>
+</html>
